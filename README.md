@@ -304,6 +304,7 @@ Inside the namespace selector:
 - **Services** show Pods matching the service selector
 - **ArgoCD Applications** show managed resources (from status or label discovery)
 - **Helm Releases** show managed resources (via `app.kubernetes.io/instance` label)
+- **Namespaced custom resources** show the objects that list them in `ownerReferences` (Pods, Jobs, Deployments, Secrets, and a few more kinds)
 - **Pods** show their Containers
 - **ConfigMaps / Secrets / Ingresses / PVCs** show details preview (no children)
 

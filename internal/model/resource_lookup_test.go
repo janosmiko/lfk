@@ -93,3 +93,29 @@ func TestDisplayNameFor(t *testing.T) {
 		})
 	}
 }
+
+func TestResourceTypeEntry_IsCustomResource(t *testing.T) {
+	tests := []struct {
+		name  string
+		group string
+		want  bool
+	}{
+		{"core group", "", false},
+		{"apps", "apps", false},
+		{"gateway api", "gateway.networking.k8s.io", false},
+		{"crd group", "example.com", true},
+		{"argo", "argoproj.io", true},
+		{"aggregated metrics", "metrics.k8s.io", false},
+		{"snapshot storage", "snapshot.storage.k8s.io", false},
+		{"x-k8s.io stays custom", "cluster.x-k8s.io", true},
+		{"helm virtual", "_helm", false},
+		{"portforward virtual", "_portforward", false},
+		{"capture virtual", "_capture", false},
+		{"security virtual", "_security", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, ResourceTypeEntry{APIGroup: tt.group}.IsCustomResource())
+		})
+	}
+}

@@ -496,8 +496,18 @@ func (m Model) renderFullYAMLPreview(width, height int) string {
 	return ui.RenderYAMLContent(yaml, width, height)
 }
 
+// resourceTypeHasChildren extends kindHasOwnedChildren to namespaced custom
+// resources, whose children are found through ownerReferences.
 func (m Model) resourceTypeHasChildren() bool {
-	return kindHasOwnedChildren(m.nav.ResourceType.Kind)
+	rt := m.nav.ResourceType
+	return kindHasOwnedChildren(rt.Kind) || (rt.IsCustomResource() && rt.Namespaced)
+}
+
+// ownsByRef reports whether owned children of the current type load through
+// the generic ownerReference scan rather than a kind-specific handler.
+func (m Model) ownsByRef() bool {
+	rt := m.nav.ResourceType
+	return rt.IsCustomResource() && rt.Namespaced && !kindHasOwnedChildren(rt.Kind)
 }
 
 // kindHasOwnedChildren reports whether a given Kubernetes resource kind can
@@ -532,7 +542,7 @@ func (m Model) ownedItemKindLabel() string {
 	if strings.HasPrefix(m.nav.ResourceType.Kind, "__security_") {
 		return "Affected Resource"
 	}
-	switch m.nav.ResourceType.Kind {
+	switch m.labelKind() {
 	case "CronJob":
 		return "Job"
 	case "Application", "HelmRelease":
@@ -560,7 +570,7 @@ func (m Model) ownedChildKindLabel() string {
 			return "Container"
 		}
 	}
-	switch m.nav.ResourceType.Kind {
+	switch m.labelKind() {
 	case "CronJob":
 		return "Job"
 	case "Application", "HelmRelease":

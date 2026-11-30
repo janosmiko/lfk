@@ -304,6 +304,7 @@ func buildSessionTabState(st *SessionTab, discovered []model.ResourceTypeEntry) 
 			tab.nav.Level = model.LevelResources
 			if st.ResourceName != "" {
 				tab.nav.ResourceName = st.ResourceName
+				tab.nav.ResourceUID = ""
 			}
 			// Carry filter + cursor so this lazy tab reopens filtered and on its row.
 			tab.filterText = st.Filter

@@ -108,3 +108,12 @@ func IsForceDeleteableKind(kind string) bool {
 func IsLonghornNode(rt ResourceTypeEntry) bool {
 	return rt.APIGroup == "longhorn.io" && rt.Resource == "nodes"
 }
+
+// IsCustomResource reports whether the type comes from a CRD: its group is
+// outside the core Kubernetes set, is not an lfk virtual group, and is not an
+// upstream *.k8s.io group (aggregated APIs such as metrics.k8s.io). The
+// x-k8s.io groups (cluster.x-k8s.io) end in "-k8s.io" and stay custom.
+func (r ResourceTypeEntry) IsCustomResource() bool {
+	return !CoreK8sGroups[r.APIGroup] && !strings.HasPrefix(r.APIGroup, "_") &&
+		!strings.HasSuffix(r.APIGroup, ".k8s.io")
+}
