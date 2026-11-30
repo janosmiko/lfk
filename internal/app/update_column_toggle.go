@@ -172,6 +172,11 @@ func mergeColumnToggleEntries(builtinEntries, extraEntries []columnToggleEntry, 
 		}
 	}
 	// Append remaining entries in default order: built-ins first, then extras.
+	// KIND leads, matching the table's default (Name, KIND, ...).
+	if e, ok := byKey[ui.KindColumnName]; ok && !seen[e.key] {
+		result = append(result, e)
+		seen[e.key] = true
+	}
 	for _, e := range builtinEntries {
 		if !seen[e.key] {
 			result = append(result, e)

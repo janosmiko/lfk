@@ -26,6 +26,10 @@ func isBuiltinColumnKey(key string) bool {
 	return false
 }
 
+// KindColumnName is the extra column carried by mixed-kind child lists
+// (owned, Argo, Helm). It leads the extras, right after Name, by default.
+const KindColumnName = "KIND"
+
 // orderedColumnKeys returns the ordered list of column keys that RenderTable
 // should emit. ActiveColumnOrder applies to the middle column and to
 // cursor-less right-pane previews alike — preview call sites swap in the
@@ -37,6 +41,10 @@ func orderedColumnKeys(hasName, hasContext, hasNs, hasReady, hasRestarts, hasSta
 	defaults := make([]string, 0, 7+len(extraCols))
 	if hasName {
 		defaults = append(defaults, "Name")
+	}
+	hasKind := slices.ContainsFunc(extraCols, func(ec extraColumn) bool { return ec.key == KindColumnName })
+	if hasKind {
+		defaults = append(defaults, KindColumnName)
 	}
 	if hasContext {
 		defaults = append(defaults, "Context")
@@ -54,7 +62,9 @@ func orderedColumnKeys(hasName, hasContext, hasNs, hasReady, hasRestarts, hasSta
 		defaults = append(defaults, "Status")
 	}
 	for _, ec := range extraCols {
-		defaults = append(defaults, ec.key)
+		if ec.key != KindColumnName {
+			defaults = append(defaults, ec.key)
+		}
 	}
 	if hasAge {
 		defaults = append(defaults, "Age")
