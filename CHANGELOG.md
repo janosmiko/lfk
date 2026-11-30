@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.19.22](https://github.com/janosmiko/lfk/compare/v0.19.21...v0.19.22) (2026-11-30)
+
+
+### Features
+
+* drill into ownerReferences children of custom resources ([#955](https://github.com/janosmiko/lfk/issues/955)) ([3301ad6](https://github.com/janosmiko/lfk/commit/3301ad6f65b178927f3f549a39d05b7640e9f524))
+
+
+### Bug Fixes
+
+* bump bubbletea to 2.2.0 and refresh flake vendorHash ([#965](https://github.com/janosmiko/lfk/issues/965)) ([2d4580a](https://github.com/janosmiko/lfk/commit/2d4580a74bf3507460b73bd4a5207372ea08b3dc))
+
 ## [0.19.21](https://github.com/janosmiko/lfk/compare/v0.19.20...v0.19.21) (2026-11-26)
 
 
