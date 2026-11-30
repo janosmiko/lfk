@@ -376,6 +376,7 @@ type NavigationState struct {
 	ResourceType ResourceTypeEntry // The selected resource type
 	ResourceName string            // The selected resource name
 	OwnedName    string            // The selected owned resource name (e.g., pod name)
+	ResourceUID  string            // metadata.uid of ResourceName, used to match ownerReferences
 }
 
 // SecretData holds the decoded key-value pairs of a Kubernetes secret.

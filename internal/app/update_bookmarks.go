@@ -682,6 +682,7 @@ func (m Model) navigateToBookmark(bm model.Bookmark) (tea.Model, tea.Cmd) {
 	m.nav.ResourceType = rt
 	m.applyResourceTypeSortDefault(m.nav.ResourceType, m.nav.Context)
 	m.nav.ResourceName = bm.ResourceName
+	m.nav.ResourceUID = ""
 
 	// Navigate to resources level (optionally with a specific resource selected).
 	m.nav.Level = model.LevelResources

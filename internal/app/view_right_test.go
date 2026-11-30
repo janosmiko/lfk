@@ -161,6 +161,12 @@ func TestResourceTypeHasChildren(t *testing.T) {
 
 	m.nav.ResourceType.Kind = "ConfigMap"
 	assert.False(t, m.resourceTypeHasChildren())
+
+	m.nav.ResourceType = model.ResourceTypeEntry{Kind: "Task", APIGroup: "example.com", Namespaced: true}
+	assert.True(t, m.resourceTypeHasChildren(), "namespaced CRD")
+
+	m.nav.ResourceType.Namespaced = false
+	assert.False(t, m.resourceTypeHasChildren(), "cluster-scoped CRD")
 }
 
 // --- hasSplitPreview ---

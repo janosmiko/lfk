@@ -284,6 +284,8 @@ func (m Model) loadOwned(forPreview bool) tea.Cmd {
 	ns := m.effectiveNamespace()
 	kind := m.nav.ResourceType.Kind
 	name := m.nav.ResourceName
+	uid := m.nav.ResourceUID
+	byRef := m.ownsByRef()
 	gen := m.requestGen
 	silent := m.suppressBgtasks
 	client := m.client
@@ -293,6 +295,7 @@ func (m Model) loadOwned(forPreview bool) tea.Cmd {
 			return nil
 		}
 		name = sel.Name
+		uid = uidFrom(sel.Raw)
 		if sel.Namespace != "" {
 			ns = sel.Namespace
 		}
@@ -305,7 +308,7 @@ func (m Model) loadOwned(forPreview bool) tea.Cmd {
 		"List "+kind+" children",
 		bgtaskTarget(kctx, ns),
 		func(ctx context.Context) tea.Msg {
-			items, err := client.GetOwnedResources(ctx, kctx, ns, kind, name)
+			items, err := fetchOwned(ctx, client, byRef, kctx, ns, kind, name, uid)
 			return ownedLoadedMsg{items: items, err: err, forPreview: forPreview, gen: gen, silent: silent}
 		},
 	)
