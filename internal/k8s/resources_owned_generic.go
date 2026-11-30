@@ -155,7 +155,7 @@ func ownedFromAPI(ctx context.Context, dyn dynamic.Interface, mc metadata.Interf
 		if len(names) > maxOwnedGets {
 			objs, err = listOwnedFull(ctx, dyn, namespace, dk, owned)
 		} else {
-			objs, err = getOwned(ctx, dyn, namespace, dk, names)
+			objs, err = getOwned(ctx, dyn, namespace, dk, names, owned)
 		}
 	}
 	if err != nil && len(objs) == 0 {
@@ -198,7 +198,9 @@ func listOwnedFull(ctx context.Context, dyn dynamic.Interface, namespace string,
 
 // getOwned fetches each named object. A failed Get skips that object and
 // keeps the rest. The first error comes back alongside whatever was fetched.
-func getOwned(ctx context.Context, dyn dynamic.Interface, namespace string, dk DependentKind, names []string) ([]unstructured.Unstructured, error) {
+// Ownership is checked again because the object can change owner, or be
+// recreated under another owner, after the metadata list.
+func getOwned(ctx context.Context, dyn dynamic.Interface, namespace string, dk DependentKind, names []string, owned func([]metav1.OwnerReference) bool) ([]unstructured.Unstructured, error) {
 	var objs []unstructured.Unstructured
 	var firstErr error
 	for _, name := range names {
@@ -210,6 +212,9 @@ func getOwned(ctx context.Context, dyn dynamic.Interface, namespace string, dk D
 			if firstErr == nil {
 				firstErr = fmt.Errorf("getting %s %s: %w", dk.GVR.Resource, name, err)
 			}
+			continue
+		}
+		if !owned(o.GetOwnerReferences()) {
 			continue
 		}
 		objs = append(objs, *o)

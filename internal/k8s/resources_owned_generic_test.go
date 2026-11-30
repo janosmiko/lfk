@@ -212,6 +212,15 @@ func TestGetOwnedResourcesByRef_GetFailures(t *testing.T) {
 		require.Len(t, items, 1)
 		assert.Equal(t, "j1", items[0].Name)
 	})
+
+	t.Run("object that changed owner before get is dropped", func(t *testing.T) {
+		recreated := ownedObj("batch/v1", "Job", "j2", "uid-9", "t")
+		dc := newFakeDynClient(j1, recreated)
+		items, err := metaClientFor(dc, j1, j2).GetOwnedResourcesByRef(t.Context(), "", "ns", "Task", "t", "uid-1")
+		require.NoError(t, err)
+		require.Len(t, items, 1)
+		assert.Equal(t, "j1", items[0].Name)
+	})
 }
 
 func TestGetOwnedResourcesByRef_ReadsRunningInformer(t *testing.T) {
