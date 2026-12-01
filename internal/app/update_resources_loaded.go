@@ -378,7 +378,9 @@ func (m Model) updateOwnedLoaded(msg ownedLoadedMsg) (tea.Model, tea.Cmd) {
 		return m, scheduleStatusClear()
 	}
 	m.err = nil
-	msg.items = m.filterLoadedItemsBySelectedNamespaces(msg.items)
+	if !ui.HasChildRules(m.nav.ResourceType.Kind) {
+		msg.items = m.filterLoadedItemsBySelectedNamespaces(msg.items)
+	}
 	if msg.forPreview {
 		m.previewLoading = false
 		m.rightItems = msg.items
@@ -418,6 +420,10 @@ func (m Model) updateOwnedLoaded(msg ownedLoadedMsg) (tea.Model, tea.Cmd) {
 	previewCmd := m.loadPreview()
 	m.previewLoading = previewCmd != nil && !msg.silent
 	m.suppressBgtasks = savedSuppress
+	if msg.warn != nil && !msg.silent {
+		m.setErrorFromErr("Warning: ", msg.warn)
+		return m, tea.Batch(previewCmd, scheduleStatusClear())
+	}
 	return m, previewCmd
 }
 

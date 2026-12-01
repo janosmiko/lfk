@@ -105,6 +105,11 @@ keybindings:
   which_key_leader: ctrl+k
 resource_columns:
   Pod: [IP, Node]
+children:
+  Task:
+    - kind: Job
+      selector: "example.com/task-uid={{.uid}}"
+      all_namespaces: true
 views:
   deployment:
     columns: [Name]
@@ -336,6 +341,9 @@ func TestLoadConfig_AllSettingsWired(t *testing.T) {
 
 	// Top-level maps (applyConfigMaps).
 	assert.Equal(t, []string{"IP", "Node"}, ConfigResourceColumns["pod"], "resource_columns")
+	require.Contains(t, ConfigChildren, "task", "children")
+	require.Len(t, ConfigChildren["task"], 1, "children rules")
+	assert.Equal(t, ChildRule{Kind: "Job", Selector: "example.com/task-uid={{.uid}}", AllNamespaces: true}, ConfigChildren["task"][0], "children rule")
 	require.Contains(t, ConfigViews, "deployment", "views")
 	require.NotNil(t, ConfigViews["deployment"])
 	require.Contains(t, ConfigCustomActions, "Pod", "custom_actions")
@@ -524,6 +532,7 @@ var wiringCoveredFields = map[string]string{
 	"abbreviations":              "TestLoadConfig_AllSettingsWired",
 	"icons":                      "TestLoadConfig_AllSettingsWired",
 	"resource_columns":           "TestLoadConfig_AllSettingsWired",
+	"children":                   "TestLoadConfig_AllSettingsWired + config_children_test.go",
 	"views":                      "TestLoadConfig_AllSettingsWired",
 	"dashboard":                  "TestLoadConfig_AllSettingsWired",
 	"custom_actions":             "TestLoadConfig_AllSettingsWired",
@@ -711,6 +720,7 @@ func snapshotAllConfigGlobals(t *testing.T) func() {
 	origQPS := ConfigK8sClientQPS
 	origBurst := ConfigK8sClientBurst
 	origResCols := ConfigResourceColumns
+	origChildren := ConfigChildren
 	origViews := ConfigViews
 	origCustom := ConfigCustomActions
 	origPresets := ConfigFilterPresets
@@ -821,6 +831,7 @@ func snapshotAllConfigGlobals(t *testing.T) func() {
 		ConfigK8sClientQPS = origQPS
 		ConfigK8sClientBurst = origBurst
 		ConfigResourceColumns = origResCols
+		ConfigChildren = origChildren
 		ConfigViews = origViews
 		ConfigCustomActions = origCustom
 		ConfigFilterPresets = origPresets

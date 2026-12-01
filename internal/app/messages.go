@@ -70,6 +70,7 @@ type resourcesLoadedMsg struct {
 type ownedLoadedMsg struct {
 	items      []model.Item
 	err        error
+	warn       error // partial failure, items are still valid
 	forPreview bool
 	gen        uint64
 	silent     bool

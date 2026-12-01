@@ -299,17 +299,18 @@ func (m Model) loadOwned(forPreview bool) tea.Cmd {
 		if sel.Namespace != "" {
 			ns = sel.Namespace
 		}
-	} else if ns == "" && m.nav.Namespace != "" {
+	} else if m.nav.Namespace != "" {
 		ns = m.nav.Namespace
 	}
+	plan := m.planLabelChildren(kctx, kind, name, ns, uid, m.effectiveNamespace())
 	return m.scheduleK8sCall(
 		scheduler.PriorityHigh,
 		scheduler.KindResourceList,
 		"List "+kind+" children",
 		bgtaskTarget(kctx, ns),
 		func(ctx context.Context) tea.Msg {
-			items, err := fetchOwned(ctx, client, byRef, kctx, ns, kind, name, uid)
-			return ownedLoadedMsg{items: items, err: err, forPreview: forPreview, gen: gen, silent: silent}
+			r := fetchOwnedMerged(ctx, client, plan, byRef, kctx, ns, kind, name, uid)
+			return ownedLoadedMsg{items: r.items, err: r.err, warn: r.warn, forPreview: forPreview, gen: gen, silent: silent}
 		},
 	)
 }
@@ -354,7 +355,7 @@ func (m Model) loadResourceTree() tea.Cmd {
 		// effectiveNamespace returns "" in all-namespaces mode. Fall back
 		// to the navigation namespace so the typed Pod GET resolves —
 		// same pattern as loadContainers above.
-		if ns == "" && m.nav.Namespace != "" {
+		if m.nav.Namespace != "" {
 			ns = m.nav.Namespace
 		}
 	default:
@@ -379,7 +380,7 @@ func (m Model) loadContainers(forPreview bool) tea.Cmd {
 	gen := m.requestGen
 	silent := m.suppressBgtasks
 	client := m.client
-	if ns == "" && m.nav.Namespace != "" {
+	if m.nav.Namespace != "" {
 		ns = m.nav.Namespace
 	}
 	podName := m.nav.OwnedName

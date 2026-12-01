@@ -500,7 +500,7 @@ func (m Model) renderFullYAMLPreview(width, height int) string {
 // resources, whose children are found through ownerReferences.
 func (m Model) resourceTypeHasChildren() bool {
 	rt := m.nav.ResourceType
-	return kindHasOwnedChildren(rt.Kind) || (rt.IsCustomResource() && rt.Namespaced)
+	return kindHasNestedChildren(rt.Kind) || (rt.IsCustomResource() && rt.Namespaced)
 }
 
 // ownsByRef reports whether owned children of the current type load through
