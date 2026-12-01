@@ -352,7 +352,7 @@ func (m Model) loadContainerMetricsRangeForList() tea.Cmd {
 
 	kctx := m.nav.Context
 	ns := m.effectiveNamespace()
-	if ns == "" && m.nav.Namespace != "" {
+	if m.nav.Namespace != "" {
 		ns = m.nav.Namespace
 	}
 	podName := m.nav.OwnedName

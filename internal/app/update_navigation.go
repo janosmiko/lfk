@@ -646,7 +646,7 @@ func (m Model) navigateChildOwned(sel *model.Item) (tea.Model, tea.Cmd) {
 		m.loading = true
 		return m, m.loadContainers(false)
 	}
-	if kindHasOwnedChildren(sel.Kind) {
+	if kindHasNestedChildren(sel.Kind) {
 		m.saveCursor()
 		m.ownedParentStack = append(m.ownedParentStack, ownedParentState{
 			resourceType: m.nav.ResourceType,

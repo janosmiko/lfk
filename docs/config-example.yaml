@@ -382,6 +382,16 @@ resource_columns:
 # Service: ["*"]  # show all for Services
 # StatefulSet: ["Replicas"]
 
+# ─── Label-Selector Children ───────────────────────────────────────────────────
+# Variables: {{.name}}, {{.namespace}}, {{.uid}} of the parent.
+children:
+# Task:
+#   - kind: Pod
+#     selector: "example.com/task-uid={{.uid}}"
+#     all_namespaces: true  # default false
+#   - kind: Job
+#     selector: "example.com/task-uid={{.uid}}"
+
 # ─── Scheduler & API Client Rate Limits ────────────────────────────────────────
 # Client-side QPS/burst for API calls. Default 50/100 (client-go's stock 5/10 is
 # too low for a multi-resource TUI). Override globally here, or per cluster below.

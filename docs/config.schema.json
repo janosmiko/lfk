@@ -71,6 +71,33 @@
         "items": { "type": "string" }
       }
     },
+    "children": {
+      "type": ["object", "null"],
+      "description": "Label-selector child rules per parent Kind (case-insensitive). Right-arrow on a parent lists the matching children.",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "selector"],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "description": "Kind of the child resource, for example \"Pod\"."
+            },
+            "selector": {
+              "type": "string",
+              "description": "Label selector template. Variables: {{.name}}, {{.namespace}}, {{.uid}} of the parent."
+            },
+            "all_namespaces": {
+              "type": "boolean",
+              "default": false,
+              "description": "Search every namespace instead of the parent's namespace."
+            }
+          }
+        }
+      }
+    },
     "views": {
       "type": ["object", "null"],
       "description": "Per-resource-type column and sort configuration, keyed by GVR (\"apps/v1/deployments\") or Kind (\"deployment\", case-insensitive).",

@@ -5,12 +5,13 @@ import (
 
 	"github.com/janosmiko/lfk/internal/k8s"
 	"github.com/janosmiko/lfk/internal/model"
+	"github.com/janosmiko/lfk/internal/ui"
 )
 
 // labelKind is the kind that picks the column labels. A custom resource lists
 // mixed kinds, so it borrows the Application label.
 func (m Model) labelKind() string {
-	if m.ownsByRef() {
+	if m.ownsByRef() || ui.HasChildRules(m.nav.ResourceType.Kind) {
 		return "Application"
 	}
 	return m.nav.ResourceType.Kind

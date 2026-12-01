@@ -45,6 +45,8 @@ type configFile struct {
 	// ResourceColumns maps resource Kind names (case-insensitive, e.g. "Pod", "Deployment")
 	// to per-type column lists. When set, these override the global Columns setting for that kind.
 	ResourceColumns map[string][]string `json:"resource_columns" yaml:"resource_columns"`
+	// Children maps a parent Kind to label-selector child rules.
+	Children map[string][]ChildRule `json:"children" yaml:"children"`
 	// Views maps GVR ("apps/v1/deployments") or Kind ("deployment", case-insensitive)
 	// to a view config — ordered columns and a default sort column. Subsumes
 	// ResourceColumns (which remains supported for backward compat). See the
@@ -739,6 +741,7 @@ func LoadConfig(configOverride string) {
 	applyGotoTargets(cfg, kb.JumpTop)
 	applyConfigOptions(cfg)
 	applyConfigMaps(cfg, abbr)
+	applyChildren(cfg)
 
 	ApplyTheme(theme)
 	ActiveKeybindings = kb
