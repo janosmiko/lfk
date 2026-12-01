@@ -657,8 +657,12 @@ func (m Model) navigateChildOwned(sel *model.Item) (tea.Model, tea.Cmd) {
 			namespace:    m.nav.Namespace,
 		})
 		m.nav.ResourceType.Kind = sel.Kind
-		if rt, ok := model.FindResourceTypeByKind(sel.Kind, m.discoveredResources[m.effectiveContext()]); ok && !kindHasOwnedChildren(sel.Kind) {
-			m.nav.ResourceType = rt
+		if rt, ok := model.FindResourceTypeByKind(sel.Kind, m.discoveredResources[m.effectiveContext()]); ok {
+			if kindHasOwnedChildren(sel.Kind) {
+				m.nav.ResourceType.Namespaced = rt.Namespaced
+			} else {
+				m.nav.ResourceType = rt
+			}
 		}
 		m.nav.ResourceName = sel.Name
 		m.nav.ResourceUID = uidFrom(sel.Raw)

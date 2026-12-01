@@ -176,6 +176,20 @@ func TestNestedConfiguredKindAdoptsItsOwnResourceType(t *testing.T) {
 	assert.Equal(t, "Deployment", rm.(Model).nav.ResourceType.Kind, "back restores the parent type")
 }
 
+func TestNestedBuiltinKindTakesItsOwnScope(t *testing.T) {
+	setLabelChildren(t, "Namespace", ui.ChildRule{Kind: "Deployment", Selector: labelChildSelector})
+	nsRT := model.ResourceTypeEntry{Kind: "Namespace", APIVersion: "v1", Resource: "namespaces"}
+	deployRT := model.ResourceTypeEntry{Kind: "Deployment", APIGroup: "apps", APIVersion: "v1", Resource: "deployments", Namespaced: true}
+	m, _ := labelChildModel(t, nsRT)
+	m.discoveredResources["test-ctx"] = append(m.discoveredResources["test-ctx"], deployRT)
+	m.nav.Level = model.LevelOwned
+	m.nav.ResourceName = "team-a"
+
+	rm, _ := m.navigateChildOwned(&model.Item{Name: "web", Namespace: "team-a", Kind: "Deployment"})
+
+	assert.True(t, rm.(Model).nav.ResourceType.Namespaced, "a Deployment under a Namespace is namespaced")
+}
+
 func TestFullYAMLPreviewReachesConfiguredChildKinds(t *testing.T) {
 	setLabelChildren(t, "ConfigMap", ui.ChildRule{Kind: "Pod", Selector: labelChildSelector})
 	m, _ := labelChildModel(t, taskRT)
