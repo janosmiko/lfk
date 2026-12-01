@@ -233,7 +233,7 @@ func (m Model) loadPreviewOwned(sel *model.Item) tea.Cmd {
 	// into a Helm release's children and hovers a PVC). Preserve that by
 	// letting PVC fall through to the YAML path here even though it
 	// reports "has children".
-	if kindHasNestedChildren(sel.Kind) && sel.Kind != "PersistentVolumeClaim" {
+	if (kindHasOwnedChildren(sel.Kind) || (ui.HasChildRules(sel.Kind) && !m.fullYAMLPreview)) && sel.Kind != "PersistentVolumeClaim" {
 		return nil
 	}
 	if m.fullYAMLPreview {

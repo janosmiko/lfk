@@ -29,14 +29,27 @@ func (m Model) planLabelChildren(kctx, kind, name, ns, uid, ambientNS string) la
 	if len(rules) == 0 {
 		return labelChildPlan{}
 	}
-	qs, err := labelChildQueries(rules, m.discoveredResources[kctx], name, ns, uid, ambientNS)
+	discovered := m.discoveredResources[kctx]
+	metaNS := ns
+	// ns falls back to the ambient namespace, which a cluster-scoped parent does not have.
+	rt := m.nav.ResourceType
+	if rt.Kind != kind {
+		rt, _ = model.FindResourceTypeByKind(kind, discovered)
+		rt.Namespaced = rt.Kind == "" || rt.Namespaced
+	}
+	if !rt.Namespaced {
+		metaNS = ""
+	}
+	qs, err := labelChildQueries(rules, discovered, name, metaNS, ns, uid, ambientNS)
 	return labelChildPlan{active: true, queries: qs, err: err}
 }
 
 // labelChildQueries renders each rule for one parent. A rule that fails to
 // render or names an undiscovered kind is skipped and reported in the error.
-func labelChildQueries(rules []ui.ChildRule, discovered []model.ResourceTypeEntry, name, ns, uid, ambientNS string) ([]k8s.LabelChildQuery, error) {
-	vars := map[string]string{"name": name, "namespace": ns, "uid": uid}
+// metaNS is the parent's own namespace for templates, empty for a cluster-scoped
+// parent. ns is the default list scope.
+func labelChildQueries(rules []ui.ChildRule, discovered []model.ResourceTypeEntry, name, metaNS, ns, uid, ambientNS string) ([]k8s.LabelChildQuery, error) {
+	vars := map[string]string{"name": name, "namespace": metaNS, "uid": uid}
 	var qs []k8s.LabelChildQuery
 	var errs []error
 	for _, r := range rules {

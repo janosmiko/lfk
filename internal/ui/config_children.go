@@ -3,12 +3,14 @@ package ui
 import (
 	"errors"
 	"fmt"
+	"io"
+	"maps"
+	"os"
+	"slices"
 	"strings"
 
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/util/validation"
-
-	"github.com/janosmiko/lfk/internal/logger"
 )
 
 // ChildRule finds children of a parent kind through a label selector.
@@ -65,40 +67,41 @@ func RenderChildSelector(selector string, vars map[string]string) (string, error
 	return out, nil
 }
 
-var dummyChildVars = map[string]string{
-	"name":      "name",
-	"namespace": "namespace",
-	"uid":       "00000000-0000-0000-0000-000000000000",
+// Short values check selector syntax only. RenderChildSelector re-checks the
+// real values, so a rule near the 63-character label limit still loads.
+var dummyChildVars = map[string]string{"name": "n", "namespace": "n", "uid": "n"}
+
+// childWarnOut is stderr because LoadConfig runs before logger.Init.
+var childWarnOut io.Writer = os.Stderr
+
+func warnChild(format string, args ...any) {
+	_, _ = fmt.Fprintf(childWarnOut, "lfk: "+format+"\n", args...)
 }
 
 func applyChildren(cfg configFile) {
 	ConfigChildren = nil
-	for parent, rules := range cfg.Children {
+	for _, parent := range slices.Sorted(maps.Keys(cfg.Children)) {
+		rules := cfg.Children[parent]
 		key := strings.ToLower(parent)
 		if key == "pod" {
 			if len(rules) > 0 {
-				logger.Warn("ignoring children config for Pod, pods drill into containers")
+				warnChild("ignoring children config for Pod, pods drill into containers")
 			}
 			continue
 		}
-		var valid []ChildRule
 		for _, r := range rules {
 			if strings.TrimSpace(r.Kind) == "" {
-				logger.Warn("ignoring children rule without kind", "parent", parent)
+				warnChild("ignoring children rule without kind under %s", parent)
 				continue
 			}
 			if _, err := RenderChildSelector(r.Selector, dummyChildVars); err != nil {
-				logger.Warn("ignoring invalid children rule", "parent", parent, "kind", r.Kind, "err", err.Error())
+				warnChild("ignoring invalid children rule %s/%s: %v", parent, r.Kind, err)
 				continue
 			}
-			valid = append(valid, r)
+			if ConfigChildren == nil {
+				ConfigChildren = make(map[string][]ChildRule, len(cfg.Children))
+			}
+			ConfigChildren[key] = append(ConfigChildren[key], r)
 		}
-		if len(valid) == 0 {
-			continue
-		}
-		if ConfigChildren == nil {
-			ConfigChildren = make(map[string][]ChildRule, len(cfg.Children))
-		}
-		ConfigChildren[key] = valid
 	}
 }

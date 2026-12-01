@@ -92,7 +92,7 @@ func TestLabelChildQueries(t *testing.T) {
 		{Kind: "Ghost", Selector: labelChildSelector},
 		{Kind: "Pod", Selector: "bad in ({{.uid}}"},
 	}
-	qs, err := labelChildQueries(rules, discovered, "t1", "ns1", "u1", "ambient")
+	qs, err := labelChildQueries(rules, discovered, "t1", "ns1", "ns1", "u1", "ambient")
 
 	require.Len(t, qs, 3)
 	assert.Equal(t, k8s.LabelChildQuery{RT: labelPodRT, Namespace: "", Selector: "example.com/task-uid=u1"}, qs[0])
@@ -105,7 +105,7 @@ func TestLabelChildQueries(t *testing.T) {
 
 func TestLabelChildQueries_RenderTimeLimitSkipsRule(t *testing.T) {
 	rules := []ui.ChildRule{{Kind: "Pod", Selector: labelChildSelector}}
-	qs, err := labelChildQueries(rules, []model.ResourceTypeEntry{labelPodRT}, "t", "ns", strings.Repeat("u", 70), "")
+	qs, err := labelChildQueries(rules, []model.ResourceTypeEntry{labelPodRT}, "t", "ns", "ns", strings.Repeat("u", 70), "")
 	assert.Empty(t, qs)
 	require.Error(t, err)
 }
@@ -114,20 +114,141 @@ func TestLabelChildQueries_EmptyParentNamespace(t *testing.T) {
 	disc := []model.ResourceTypeEntry{labelPodRT}
 	rules := []ui.ChildRule{{Kind: "Pod", Selector: labelChildSelector}}
 
-	qs, err := labelChildQueries(rules, disc, "t", "", "u", "ambient")
+	qs, err := labelChildQueries(rules, disc, "t", "", "", "u", "ambient")
 	require.NoError(t, err)
 	require.Len(t, qs, 1)
 	assert.Equal(t, "ambient", qs[0].Namespace, "falls back to the ambient namespace")
 
-	qs, err = labelChildQueries(rules, disc, "t", "", "u", "")
+	qs, err = labelChildQueries(rules, disc, "t", "", "", "u", "")
 	assert.Empty(t, qs, "never silently cluster-wide")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "children rule Pod: no namespace, set all_namespaces")
 
 	rules[0].AllNamespaces = true
-	qs, err = labelChildQueries(rules, disc, "t", "", "u", "")
+	qs, err = labelChildQueries(rules, disc, "t", "", "", "u", "")
 	require.NoError(t, err)
 	assert.Len(t, qs, 1)
+}
+
+func TestLabelChildQueries_TemplateNamespaceIsParentMetadata(t *testing.T) {
+	disc := []model.ResourceTypeEntry{labelPodRT}
+	rules := []ui.ChildRule{{Kind: "Pod", Selector: "a={{.namespace}}"}}
+
+	qs, err := labelChildQueries(rules, disc, "t", "", "ambient", "u", "ambient")
+	assert.Empty(t, qs, "a cluster-scoped parent has no namespace to render")
+	require.Error(t, err)
+
+	qs, err = labelChildQueries(rules, disc, "t", "meta", "meta", "u", "ambient")
+	require.NoError(t, err)
+	require.Len(t, qs, 1)
+	assert.Equal(t, "a=meta", qs[0].Selector)
+}
+
+func TestClusterScopedParentDoesNotRenderAmbientNamespace(t *testing.T) {
+	setLabelChildren(t, "Namespace", ui.ChildRule{Kind: "Pod", Selector: "a={{.namespace}}"})
+	nsRT := model.ResourceTypeEntry{Kind: "Namespace", APIVersion: "v1", Resource: "namespaces"}
+	m, _ := labelChildModel(t, nsRT)
+	m.nav.Level = model.LevelOwned
+	m.nav.ResourceName, m.nav.ResourceUID, m.nav.Namespace = "demo", "demo-uid", "default"
+
+	msg, ok := m.loadOwned(false)().(ownedLoadedMsg)
+
+	require.True(t, ok)
+	require.Error(t, msg.err)
+	assert.Empty(t, msg.items)
+}
+
+func TestNestedConfiguredKindAdoptsItsOwnResourceType(t *testing.T) {
+	setLabelChildren(t, "Task", ui.ChildRule{Kind: "Pod", Selector: labelChildSelector})
+	deployRT := model.ResourceTypeEntry{Kind: "Deployment", APIGroup: "apps", APIVersion: "v1", Resource: "deployments", Namespaced: true}
+	m, _ := labelChildModel(t, deployRT)
+	m.discoveredResources["test-ctx"] = append(m.discoveredResources["test-ctx"], taskRT)
+	m.nav.Level = model.LevelOwned
+	m.nav.ResourceName, m.nav.Namespace = "d1", "default"
+
+	rm, _ := m.navigateChildOwned(&model.Item{Name: "task-1", Namespace: "default", Kind: "Task"})
+	got := rm.(Model)
+
+	assert.Equal(t, "example.com", got.nav.ResourceType.APIGroup)
+	assert.True(t, got.ownsByRef(), "a nested custom resource loads owned children like a direct one")
+
+	rm, _ = got.navigateParent()
+	assert.Equal(t, "Deployment", rm.(Model).nav.ResourceType.Kind, "back restores the parent type")
+}
+
+func TestFullYAMLPreviewReachesConfiguredChildKinds(t *testing.T) {
+	setLabelChildren(t, "ConfigMap", ui.ChildRule{Kind: "Pod", Selector: labelChildSelector})
+	m, _ := labelChildModel(t, taskRT)
+	m.nav.Level = model.LevelOwned
+	m.middleItems = []model.Item{{Name: "cm-1", Namespace: "default", Kind: "ConfigMap"}}
+	m.setCursor(0)
+
+	assert.Nil(t, m.loadPreview(), "without full-YAML a drillable row has no preview")
+	m.fullYAMLPreview = true
+	assert.NotNil(t, m.loadPreview(), "full-YAML mode fetches the YAML")
+}
+
+func TestReturningFromCrossNamespacePodRestoresParentNamespace(t *testing.T) {
+	setLabelChildren(t, "Task",
+		ui.ChildRule{Kind: "Pod", Selector: labelChildSelector, AllNamespaces: true},
+		ui.ChildRule{Kind: "Job", Selector: labelChildSelector},
+	)
+	m, _ := labelChildModel(t, taskRT,
+		labeledChild("v1", "Pod", "pod-far", "other", "task-uid", ""),
+		labeledChild("batch/v1", "Job", "job-here", "default", "task-uid", ""),
+	)
+	m = drill(t, m)
+	require.Equal(t, "default", m.nav.Namespace)
+
+	var pod *model.Item
+	for i := range m.middleItems {
+		if m.middleItems[i].Kind == "Pod" {
+			pod = &m.middleItems[i]
+		}
+	}
+	require.NotNil(t, pod)
+	rm, _ := m.navigateChildOwned(pod)
+	m = rm.(Model)
+	require.Equal(t, "other", m.nav.Namespace)
+
+	rm, _ = m.navigateParent()
+	m = rm.(Model)
+	require.Equal(t, model.LevelOwned, m.nav.Level)
+	assert.Equal(t, "default", m.nav.Namespace)
+
+	msg, ok := m.loadOwned(false)().(ownedLoadedMsg)
+	require.True(t, ok)
+	names := make([]string, 0, len(msg.items))
+	for _, it := range msg.items {
+		names = append(names, it.Name)
+	}
+	assert.ElementsMatch(t, []string{"pod-far", "job-here"}, names)
+
+	rm, _ = m.navigateParent()
+	m = rm.(Model)
+	assert.Equal(t, model.LevelResources, m.nav.Level)
+	m = drill(t, m)
+	assert.Equal(t, "default", m.nav.Namespace)
+}
+
+func TestReturningFromCrossNamespacePodRestoresEmptyParentNamespace(t *testing.T) {
+	setLabelChildren(t, "Task",
+		ui.ChildRule{Kind: "Pod", Selector: labelChildSelector, AllNamespaces: true},
+	)
+	m, _ := labelChildModel(t, taskRT,
+		labeledChild("v1", "Pod", "pod-far", "other", "task-uid", ""),
+	)
+	m = drill(t, m)
+	m.nav.Namespace = ""
+
+	pod := m.middleItems[0]
+	rm, _ := m.navigateChildOwned(&pod)
+	m = rm.(Model)
+	require.Equal(t, "other", m.nav.Namespace)
+
+	rm, _ = m.navigateParent()
+	m = rm.(Model)
+	assert.Empty(t, m.nav.Namespace, "back must drop the Pod's namespace")
 }
 
 func TestMergeLabelChildren(t *testing.T) {

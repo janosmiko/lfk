@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"bytes"
 	"strings"
 	"testing"
 
@@ -130,6 +131,35 @@ func TestApplyChildren_DropsInvalidRules(t *testing.T) {
 	assert.False(t, HasChildRules("Pod"))
 	assert.True(t, HasChildRules("Task"))
 	assert.False(t, HasChildRules("Empty"))
+}
+
+func TestApplyChildren_MergesCaseEquivalentKeys(t *testing.T) {
+	withChildrenConfig(t, configFile{Children: map[string][]ChildRule{
+		"Task": {{Kind: "Pod", Selector: "x={{.uid}}"}},
+		"task": {{Kind: "Job", Selector: "x={{.uid}}"}},
+	}})
+	rules := ChildRulesFor("Task")
+	require.Len(t, rules, 2)
+	assert.Equal(t, "Pod", rules[0].Kind, "sorted key order is deterministic")
+	assert.Equal(t, "Job", rules[1].Kind)
+}
+
+func TestApplyChildren_AcceptsSelectorNearLabelLimit(t *testing.T) {
+	sel := "k=" + strings.Repeat("a", 60) + "{{.name}}"
+	withChildrenConfig(t, configFile{Children: map[string][]ChildRule{"Task": {{Kind: "Pod", Selector: sel}}}})
+	assert.True(t, HasChildRules("Task"), "the real name decides the length, not a dummy")
+}
+
+func TestApplyChildren_WarnsOnStderrWriter(t *testing.T) {
+	var buf bytes.Buffer
+	orig := childWarnOut
+	childWarnOut = &buf
+	t.Cleanup(func() { childWarnOut = orig })
+
+	withChildrenConfig(t, configFile{Children: map[string][]ChildRule{"Task": {{Kind: "Pod", Selector: "x in ({{.uid}}"}}}})
+
+	assert.Contains(t, buf.String(), "children")
+	assert.Contains(t, buf.String(), "Pod")
 }
 
 func TestApplyChildren_NoConfigClearsGlobal(t *testing.T) {
