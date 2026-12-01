@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.23](https://github.com/janosmiko/lfk/compare/v0.19.22...v0.19.23) (2026-12-01)
+
+
+### Features
+
+* list children matched by a label selector set in config ([#968](https://github.com/janosmiko/lfk/issues/968)) ([d1a8a76](https://github.com/janosmiko/lfk/commit/d1a8a769cc15e0de480a6ba789c566b8780bc655))
+
 ## [0.19.22](https://github.com/janosmiko/lfk/compare/v0.19.21...v0.19.22) (2026-11-30)
 
 
