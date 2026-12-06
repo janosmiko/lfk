@@ -1216,7 +1216,7 @@ func TestCovExecuteActionLogsGroupResource(t *testing.T) {
 
 func TestCovExecuteActionLogsNonPodNonGroup(t *testing.T) {
 	m := testModelExec()
-	m.actionCtx.kind = "CRD"
+	m.actionCtx.kind = "Workflow"
 	m.actionCtx.containerName = ""
 	result, cmd := m.executeAction("Logs")
 	rm := result.(Model)
@@ -1911,10 +1911,10 @@ func TestFinalExecuteActionLogsUnknownKind(t *testing.T) {
 	m := baseFinalModel()
 	m.actionCtx.kind = "ConfigMap"
 	m.actionCtx.containerName = ""
-	result, cmd := m.executeAction("Logs")
-	require.NotNil(t, cmd)
+	result, _ := m.executeAction("Logs")
 	rm := result.(Model)
-	assert.Equal(t, "Logs", rm.pendingAction)
+	assert.Empty(t, rm.pendingAction)
+	assert.Equal(t, "No logs for ConfigMap", rm.statusMessage)
 }
 
 func TestFinalExecuteActionExecDirectWithContainer(t *testing.T) {

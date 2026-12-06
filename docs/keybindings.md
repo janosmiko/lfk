@@ -602,6 +602,8 @@ Tail-first loading: Full Logs (`Ctrl+L` key or action menu `L`) load the last 10
 
 Auto-reconnect across init containers: when viewing logs for a single Pod in all-containers mode (no specific container selected via `\`), the stream automatically reconnects each time kubectl exits — e.g. as init containers transition. The reconnect is silent. After several consecutive empty reconnects the viewer stops retrying.
 
+Child pod logs: on a kind with a [`children`](config-reference.md#label-selector-children) rule, Logs follows every matching Pod, up to 20. The viewer picks up new Pods and stops removed ones within 5 seconds. `c` is not available there, and `Ctrl+S` saves the loaded lines.
+
 ## Log Top
 
 Log Top aggregates a resource's logs into a table grouped by parsed attributes (e.g. method + path for HTTP, or any JSON/logfmt keys). Columns auto-fit the terminal width - wider terminals show more (up to all of REQ, REQ/s, ERR%, %, ERR, 4XX, 5XX, AVG, P50/P95/P99, MAX); narrower ones show the highest-priority columns. `,` toggles/reorders columns explicitly. Launch from the resource action menu ("Log Top", quick-key `t`) or press `T` in the open log viewer. Offered for Pods, Services, Deployments, StatefulSets and DaemonSets; not for Jobs or CronJobs, whose batch output does not carry the access-log shape this view parses. Auto-detects Traefik JSON, ingress-nginx, Envoy, NCSA common/combined (nginx, Apache, Traefik default access logs), JSON, and logfmt. Config: `log_top_default_profile` (`auto` | `traefik-json` | `ingress-nginx` | `nginx-combined` | `envoy` | `json` | `logfmt`).
@@ -1335,7 +1337,7 @@ The Longhorn Nodes list shows a `REPLICAS` column with the count of replicas sch
 `v` Describe, `E` Edit, `D` Delete, `W` Delete with volume (Released CSI volume only), `l` Labels / Annotations, `P` Permissions, `b` Debug Pod, `V` Events
 
 ### Default actions (all other resources)
-`v` Describe, `E` Edit, `D` Delete, `l` Labels / Annotations, `P` Permissions, `b` Debug Pod, `V` Events
+`v` Describe, `E` Edit, `D` Delete, `l` Labels / Annotations, `P` Permissions, `b` Debug Pod, `V` Events, `L` Logs (only with a [`children`](config-reference.md#label-selector-children) rule for Pods or workloads)
 
 ### Bulk actions (when items multi-selected)
 `D` Delete, `X` Force Delete, `S` Scale, `r` Restart

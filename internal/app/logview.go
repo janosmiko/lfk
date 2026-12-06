@@ -32,6 +32,7 @@ type logViewState struct {
 	previous       bool               // show previous container logs (--previous)
 	isMulti        bool               // multi-log stream (for restart)
 	multiItems     []model.Item       // items for multi-log restart
+	childLogs      bool               // pods of label-selector children, kept current by a supervisor
 	title          string             // title for the log overlay
 	cancel         context.CancelFunc // cancel the kubectl log process
 	ch             chan string        // channel for streaming log lines

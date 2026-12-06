@@ -1,0 +1,318 @@
+package app
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/janosmiko/lfk/internal/k8s"
+	"github.com/janosmiko/lfk/internal/logger"
+	"github.com/janosmiko/lfk/internal/model"
+	"github.com/janosmiko/lfk/internal/ui"
+)
+
+// Markers the supervisor sends in the line stream. updateLogLine turns them
+// into a title or status update, so they never reach a log buffer.
+const (
+	childLogsTitleSentinel = "\x00lfk:children-title\x00"
+	childLogsInfoSentinel  = "\x00lfk:children-info\x00"
+	childLogsErrSentinel   = "\x00lfk:children-error\x00"
+)
+
+const (
+	maxChildLogStreams     = 20
+	maxChildStreamFailures = 3
+)
+
+type childPod struct {
+	ns, name, uid, phase string
+	created              time.Time
+}
+
+func (p childPod) key() string { return p.ns + "/" + p.name + "/" + p.uid }
+
+// listChildPods resolves the label-selector children to Pods. Workloads expand
+// to the Pods they own. A failed lookup is joined into the error and the Pods
+// found so far are still returned.
+func listChildPods(ctx context.Context, c *k8s.Client, kctx string, qs []k8s.LabelChildQuery) ([]childPod, error) {
+	items, err := c.GetLabelChildren(ctx, kctx, qs)
+	errs := []error{err}
+	byKey := map[string]childPod{}
+	addPods := func(owned []model.Item, err error) {
+		errs = append(errs, err)
+		for _, it := range owned {
+			if it.Kind == "Pod" {
+				p := podFromItem(it)
+				byKey[p.key()] = p
+			}
+		}
+	}
+	for _, it := range items {
+		switch it.Kind {
+		case "Pod":
+			addPods([]model.Item{it}, nil)
+		case "ReplicaSet":
+			addPods(c.GetOwnedResourcesByRef(ctx, kctx, it.Namespace, it.Kind, it.Name, uidFrom(it.Raw)))
+		case "CronJob":
+			jobs, err := c.GetOwnedResources(ctx, kctx, it.Namespace, it.Kind, it.Name)
+			errs = append(errs, err)
+			for _, job := range jobs {
+				addPods(c.GetOwnedResources(ctx, kctx, it.Namespace, "Job", job.Name))
+			}
+		default:
+			addPods(c.GetOwnedResources(ctx, kctx, it.Namespace, it.Kind, it.Name))
+		}
+	}
+	pods := slices.Collect(maps.Values(byKey))
+	slices.SortFunc(pods, func(a, b childPod) int {
+		return cmp.Or(strings.Compare(a.ns, b.ns), strings.Compare(a.name, b.name), strings.Compare(a.uid, b.uid))
+	})
+	return pods, errors.Join(errs...)
+}
+
+func podFromItem(it model.Item) childPod {
+	phase := it.Status
+	if status, ok := it.Raw["status"].(map[string]any); ok {
+		if ph, ok := status["phase"].(string); ok {
+			phase = ph
+		}
+	}
+	return childPod{ns: it.Namespace, name: it.Name, uid: uidFrom(it.Raw), phase: phase, created: it.CreatedAt}
+}
+
+// A Pending Pod has no logs yet. It starts on a later poll.
+func streamablePhase(phase string) bool {
+	return phase == "Running" || phase == "Succeeded" || phase == "Failed"
+}
+
+type childStreamPlan struct {
+	start  []childPod
+	stop   []string
+	capped int // Pods that want a stream, set only when the limit cut some off
+}
+
+// planChildStreams decides which streams to start and stop. A failed list
+// stops nothing, so a flaky API server does not drop streams.
+func planChildStreams(listed []childPod, active, done map[string]bool, listFailed bool, limit int) childStreamPlan {
+	var p childStreamPlan
+	if !listFailed {
+		for k := range active {
+			if !slices.ContainsFunc(listed, func(c childPod) bool { return c.key() == k }) {
+				p.stop = append(p.stop, k)
+			}
+		}
+		slices.Sort(p.stop)
+	}
+	running := len(active) - len(p.stop)
+	var want []childPod
+	for _, c := range listed {
+		if !active[c.key()] && !done[c.key()] && streamablePhase(c.phase) {
+			want = append(want, c)
+		}
+	}
+	slots := max(limit-running, 0)
+	if len(want) > slots {
+		p.capped = running + len(want)
+		want = want[:slots]
+	}
+	p.start = want
+	return p
+}
+
+type childStream struct {
+	pod    childPod
+	cancel context.CancelFunc
+}
+
+type childStreamExit struct {
+	stream *childStream
+	err    error
+}
+
+// childLogSupervisor keeps one kubectl logs stream per child Pod and
+// re-lists the children on every tick. It owns out and closes it after every
+// stream has exited.
+type childLogSupervisor struct {
+	list       func(context.Context) ([]childPod, error)
+	ticks      <-chan time.Time
+	out        chan string
+	kubectl    string
+	kubeconfig string
+	kctx       string
+	title      string
+	tail       int
+	limit      int
+	openedAt   time.Time
+
+	active     map[string]*childStream
+	done       map[string]bool
+	since      map[string]time.Time
+	fails      map[string]int
+	exits      chan childStreamExit
+	lastTitle  string
+	lastNotice string
+}
+
+func newChildLogSupervisor(list func(context.Context) ([]childPod, error), ticks <-chan time.Time, kubectl, kubeconfig, kctx, title string) *childLogSupervisor {
+	return &childLogSupervisor{
+		list: list, ticks: ticks, out: make(chan string, 256),
+		kubectl: kubectl, kubeconfig: kubeconfig, kctx: kctx, title: title,
+		tail: ui.ConfigLogTailLines, limit: maxChildLogStreams, openedAt: time.Now(),
+		active: map[string]*childStream{}, done: map[string]bool{},
+		since: map[string]time.Time{}, fails: map[string]int{},
+		exits: make(chan childStreamExit),
+	}
+}
+
+func (s *childLogSupervisor) run(ctx context.Context) {
+	var wg sync.WaitGroup
+	defer func() {
+		wg.Wait()
+		close(s.out)
+	}()
+	s.reconcile(ctx, &wg)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-s.ticks:
+			s.reconcile(ctx, &wg)
+		case e := <-s.exits:
+			s.onExit(ctx, e)
+		}
+	}
+}
+
+func (s *childLogSupervisor) reconcile(ctx context.Context, wg *sync.WaitGroup) {
+	pods, err := s.list(ctx)
+	if ctx.Err() != nil {
+		return
+	}
+	active := make(map[string]bool, len(s.active))
+	for k := range s.active {
+		active[k] = true
+	}
+	plan := planChildStreams(pods, active, s.done, err != nil, s.limit)
+	for _, k := range plan.stop {
+		s.active[k].cancel()
+		delete(s.active, k)
+	}
+	for _, p := range plan.start {
+		s.startStream(ctx, wg, p)
+	}
+	if err == nil {
+		s.forgetGone(pods)
+	}
+
+	switch {
+	case err != nil:
+		s.notify(ctx, childLogsErrSentinel, "Listing child pods failed: "+err.Error())
+	case plan.capped > 0:
+		s.notify(ctx, childLogsInfoSentinel, fmt.Sprintf("Streaming %d of %d pods, the limit is %d", s.limit, plan.capped, s.limit))
+	default:
+		s.lastNotice = ""
+	}
+	suffix := fmt.Sprintf(" (%d pods)", len(s.active))
+	switch {
+	case len(s.active) == 1:
+		suffix = " (1 pod)"
+	case len(s.active) == 0 && len(pods) == 0 && err == nil:
+		suffix = " (waiting for pods)"
+	}
+	if t := s.title + suffix; t != s.lastTitle {
+		s.lastTitle = t
+		s.send(ctx, childLogsTitleSentinel+t)
+	}
+}
+
+func (s *childLogSupervisor) startStream(ctx context.Context, wg *sync.WaitGroup, p childPod) {
+	args := []string{
+		"logs", p.name, "-n", p.ns, "--context", s.kctx, "--all-containers=true", "--prefix",
+		"--ignore-errors", "-f", "--timestamps", "--max-log-requests=20",
+	}
+	// A restart resumes where the last stream ended. A Pod created after the
+	// viewer opened streams in full, so its first lines are not cut off.
+	if since, ok := s.since[p.key()]; ok {
+		args = append(args, "--since-time="+since.UTC().Format(time.RFC3339))
+	} else if s.tail > 0 && !p.created.After(s.openedAt) {
+		args = append(args, fmt.Sprintf("--tail=%d", s.tail))
+	}
+	podCtx, cancel := context.WithCancel(ctx)
+	cmd, stdout, err := startKubectl(podCtx, s.kubectl, s.kubeconfig, args)
+	if err != nil {
+		cancel()
+		logger.Error("Failed to start kubectl logs (child pod)", "error", err, "pod", p.name, "namespace", logger.Redact(p.ns))
+		s.fail(ctx, p, err)
+		return
+	}
+	st := &childStream{pod: p, cancel: cancel}
+	s.active[p.key()] = st
+	wg.Go(func() {
+		pumpLines(podCtx, stdout, s.out)
+		err := cmd.Wait()
+		select {
+		case s.exits <- childStreamExit{stream: st, err: err}:
+		case <-ctx.Done():
+		}
+	})
+}
+
+func (s *childLogSupervisor) onExit(ctx context.Context, e childStreamExit) {
+	k := e.stream.pod.key()
+	if s.active[k] != e.stream {
+		return
+	}
+	delete(s.active, k)
+	e.stream.cancel()
+	s.since[k] = time.Now()
+	if e.err != nil {
+		s.fail(ctx, e.stream.pod, e.err)
+		return
+	}
+	if e.stream.pod.phase != "Running" {
+		s.done[k] = true
+	}
+}
+
+func (s *childLogSupervisor) fail(ctx context.Context, p childPod, err error) {
+	k := p.key()
+	s.fails[k]++
+	if s.fails[k] >= maxChildStreamFailures {
+		s.done[k] = true
+		s.notify(ctx, childLogsErrSentinel, fmt.Sprintf("Stopped streaming pod %s/%s: %v", p.ns, p.name, err))
+	}
+}
+
+// forgetGone drops the state of Pods that no longer exist, so a viewer left
+// open on a busy parent does not grow without bound.
+func (s *childLogSupervisor) forgetGone(listed []childPod) {
+	seen := make(map[string]bool, len(listed))
+	for _, p := range listed {
+		seen[p.key()] = true
+	}
+	maps.DeleteFunc(s.done, func(k string, _ bool) bool { return !seen[k] })
+	maps.DeleteFunc(s.since, func(k string, _ time.Time) bool { return !seen[k] })
+	maps.DeleteFunc(s.fails, func(k string, _ int) bool { return !seen[k] })
+}
+
+// notify sends a status notice only when it differs from the last one.
+func (s *childLogSupervisor) notify(ctx context.Context, sentinel, msg string) {
+	if msg == s.lastNotice {
+		return
+	}
+	s.lastNotice = msg
+	s.send(ctx, sentinel+msg)
+}
+
+func (s *childLogSupervisor) send(ctx context.Context, line string) {
+	select {
+	case s.out <- line:
+	case <-ctx.Done():
+	}
+}

@@ -476,6 +476,10 @@ func (m Model) handleLogKeyS2() (tea.Model, tea.Cmd) {
 }
 
 func (m Model) handleLogKeyCtrlS() (tea.Model, tea.Cmd) {
+	if m.logView.childLogs {
+		// No single kubectl call fetches every child Pod's full log.
+		return m.handleLogKeyS2()
+	}
 	m.logView.lineInput = ""
 	m.setStatusMessage("Saving all logs...", false)
 	return m, m.saveAllLogs()
@@ -483,6 +487,10 @@ func (m Model) handleLogKeyCtrlS() (tea.Model, tea.Cmd) {
 
 func (m Model) handleLogKeyC() (tea.Model, tea.Cmd) {
 	m.logView.lineInput = ""
+	if m.logView.childLogs {
+		m.setStatusMessage("Previous logs are not available for child pods", true)
+		return m, scheduleStatusClear()
+	}
 	m.logView.previous = !m.logView.previous
 	// --previous is incompatible with -f (follow).
 	if m.logView.previous {

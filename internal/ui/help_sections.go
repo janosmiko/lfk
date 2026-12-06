@@ -155,7 +155,7 @@ func explorerHelpSections(kb Keybindings) []helpSection {
 			title: "Actions",
 			bindings: []helpEntry{
 				{kb.ActionMenu, "Action menu: logs, exec, debug, edit, scale, ..."},
-				{kb.Logs, "Open fullscreen log viewer"},
+				{kb.Logs, "Open fullscreen log viewer (children rules: child pods)"},
 				{kb.Describe, "Describe selected resource"},
 				{kb.Edit, "Edit in $KUBE_EDITOR or $EDITOR"},
 				{kb.SecretEditor, "Secret/ConfigMap editor"},

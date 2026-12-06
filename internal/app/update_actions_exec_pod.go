@@ -44,6 +44,13 @@ func (m Model) executeActionLogsWithTail(pendingLabel string, tailLines int) (te
 	name := m.actionCtx.name
 	ctx := m.actionCtx.context
 	kind := m.actionCtx.kind
+	if m.actionCtx.containerName == "" && !kindHasNativeLogs(kind) {
+		if pendingLabel == "Logs" && childLogsKind(kind) {
+			return m.startChildLogs()
+		}
+		m.setStatusMessage("No logs for "+kind, true)
+		return m, scheduleStatusClear()
+	}
 	isGroupResource := kind == "Deployment" || kind == "StatefulSet" || kind == "DaemonSet" ||
 		kind == "Job" || kind == "CronJob" || kind == "Service"
 
@@ -87,6 +94,7 @@ func (m Model) executeActionLogsWithTail(pendingLabel string, tailLines int) (te
 	m.logView.previewVisible = m.viewerPrefs[prefLogShowPreview]
 	m.logView.previous = false
 	m.logView.isMulti = false
+	m.logView.childLogs = false
 	m.logView.multiItems = nil
 	m.logView.containers = nil
 	// For single-container logs, pre-select that container so the
