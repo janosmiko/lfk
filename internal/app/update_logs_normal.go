@@ -29,6 +29,8 @@ func (m Model) handleLogKeyQ() Model {
 		m.logView.historyCancel = nil
 	}
 	m.logView.ch = nil
+	m.logView.childLogs = false
+	m.logView.childPoll = nil
 	m.mode = modeExplorer
 	m.logView.lineInput = ""
 	m.logView.searchQuery = ""

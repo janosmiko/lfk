@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/janosmiko/lfk/internal/k8s"
@@ -191,14 +192,28 @@ const maxLogLineBytes = 1 << 20
 func pumpLines(ctx context.Context, r io.Reader, ch chan<- string) (logged bool) {
 	br := bufio.NewReaderSize(r, 256*1024)
 	var line []byte
+	cut := false
 	for {
 		frag, more, err := br.ReadLine()
 		if err != nil {
 			return logged
 		}
-		line = append(line, frag[:min(len(frag), maxLogLineBytes-len(line))]...)
+		keep := min(len(frag), maxLogLineBytes-len(line))
+		cut = cut || keep < len(frag)
+		line = append(line, frag[:keep]...)
 		if more {
 			continue
+		}
+		if cut {
+			// Drop a rune the cut split, so the line stays valid UTF-8.
+			i := len(line) - 1
+			for i > 0 && !utf8.RuneStart(line[i]) {
+				i--
+			}
+			if !utf8.FullRune(line[i:]) {
+				line = line[:i]
+			}
+			cut = false
 		}
 		select {
 		case ch <- string(line):

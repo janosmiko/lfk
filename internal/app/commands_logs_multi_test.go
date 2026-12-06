@@ -4,6 +4,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/janosmiko/lfk/internal/model"
@@ -143,4 +144,14 @@ func TestPumpLinesTruncatesOverlongLine(t *testing.T) {
 	require.Len(t, got, 3, "a long line must not stop the stream")
 	assert.Len(t, got[0], 1<<20)
 	assert.Equal(t, []string{"next", "last"}, got[1:])
+}
+
+func TestPumpLinesTruncatesOnRuneBoundary(t *testing.T) {
+	ch := make(chan string, 2)
+	line := strings.Repeat("x", maxLogLineBytes-1) + "é" + "tail"
+	pumpLines(t.Context(), strings.NewReader(line), ch)
+	close(ch)
+	got := <-ch
+	assert.True(t, utf8.ValidString(got), "a cut inside a rune must back up to its start")
+	assert.Len(t, got, maxLogLineBytes-1)
 }

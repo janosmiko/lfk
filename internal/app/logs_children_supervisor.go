@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -41,6 +42,7 @@ const (
 
 type childPod struct {
 	ns, name, uid, phase string
+	restarts             int
 	created              time.Time
 }
 
@@ -121,8 +123,20 @@ func podFromItem(it model.Item) childPod {
 			phase = ph
 		}
 	}
-	return childPod{ns: it.Namespace, name: it.Name, uid: uidFrom(it.Raw), phase: phase, created: it.CreatedAt}
+	restarts := 0
+	statuses, _, _ := unstructured.NestedSlice(it.Raw, "status", "containerStatuses")
+	for _, cs := range statuses {
+		if c, ok := cs.(map[string]any); ok {
+			n, _, _ := unstructured.NestedInt64(c, "restartCount")
+			restarts += int(n)
+		}
+	}
+	return childPod{ns: it.Namespace, name: it.Name, uid: uidFrom(it.Raw), phase: phase, restarts: restarts, created: it.CreatedAt}
 }
+
+// state is what a restart or a phase change alters, so a Pod that was given
+// up on can be tried again.
+func (p childPod) state() string { return p.phase + "/" + strconv.Itoa(p.restarts) }
 
 // A Pending Pod has no logs yet. It starts on a later poll.
 func streamablePhase(phase string) bool {
@@ -140,8 +154,12 @@ type childStreamPlan struct {
 func planChildStreams(listed []childPod, active map[string]*childStream, done map[string]bool, listFailed bool, limit int) childStreamPlan {
 	var p childStreamPlan
 	if !listFailed {
+		inList := make(map[string]bool, len(listed))
+		for _, c := range listed {
+			inList[c.key()] = true
+		}
 		for k := range active {
-			if !slices.ContainsFunc(listed, func(c childPod) bool { return c.key() == k }) {
+			if !inList[k] {
 				p.stop = append(p.stop, k)
 			}
 		}
@@ -192,6 +210,7 @@ type childLogSupervisor struct {
 
 	active      map[string]*childStream
 	done        map[string]bool
+	doneState   map[string]string
 	since       map[string]time.Time
 	fails       map[string]int
 	exits       chan childStreamExit
@@ -206,7 +225,7 @@ func newChildLogSupervisor(list func(context.Context) ([]childPod, error), ticks
 		list: list, ticks: ticks, out: make(chan string, 256),
 		kubectl: kubectl, kubeconfig: kubeconfig, kctx: kctx, title: title,
 		tail: ui.ConfigLogTailLines, limit: maxChildLogStreams, minPoll: minChildLogsPoll, openedAt: time.Now(),
-		active: map[string]*childStream{}, done: map[string]bool{},
+		active: map[string]*childStream{}, done: map[string]bool{}, doneState: map[string]string{},
 		since: map[string]time.Time{}, fails: map[string]int{},
 		exits: make(chan childStreamExit),
 	}
@@ -238,6 +257,12 @@ func (s *childLogSupervisor) reconcile(ctx context.Context, wg *sync.WaitGroup) 
 	pods, err := s.list(ctx)
 	if ctx.Err() != nil {
 		return
+	}
+	for _, p := range pods {
+		if k := p.key(); s.done[k] && s.doneState[k] != p.state() {
+			delete(s.done, k)
+			delete(s.fails, k)
+		}
 	}
 	plan := planChildStreams(pods, s.active, s.done, err != nil, s.limit)
 	for _, k := range plan.stop {
@@ -323,15 +348,20 @@ func (s *childLogSupervisor) onExit(ctx context.Context, e childStreamExit) {
 		return
 	}
 	if e.stream.pod.phase != "Running" {
-		s.done[k] = true
+		s.giveUp(e.stream.pod)
 	}
+}
+
+func (s *childLogSupervisor) giveUp(p childPod) {
+	s.done[p.key()] = true
+	s.doneState[p.key()] = p.state()
 }
 
 func (s *childLogSupervisor) fail(ctx context.Context, p childPod, err error) {
 	k := p.key()
 	s.fails[k]++
 	if s.fails[k] >= maxChildStreamFailures {
-		s.done[k] = true
+		s.giveUp(p)
 		s.mark(ctx, childMarkError, fmt.Sprintf("Stopped streaming pod %s/%s: %v", p.ns, p.name, err))
 	}
 }
@@ -344,6 +374,7 @@ func (s *childLogSupervisor) forgetGone(listed []childPod) {
 		seen[p.key()] = true
 	}
 	maps.DeleteFunc(s.done, func(k string, _ bool) bool { return !seen[k] })
+	maps.DeleteFunc(s.doneState, func(k string, _ string) bool { return !seen[k] })
 	maps.DeleteFunc(s.since, func(k string, _ time.Time) bool { return !seen[k] })
 	maps.DeleteFunc(s.fails, func(k string, _ int) bool { return !seen[k] })
 }

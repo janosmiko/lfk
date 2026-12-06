@@ -245,6 +245,8 @@ exec sleep 30
 	m = ret.(Model)
 	require.Equal(t, 1, m.activeTab)
 	require.Equal(t, modeExplorer, m.mode)
+	assert.False(t, m.tabs[1].logChildLogs, "a new tab must not inherit the child logs flag")
+	assert.Nil(t, m.tabs[1].logChildPoll)
 
 	m = pumpLogs(t, m, m.readLogChannel(m.tabs[0].logCh), func(m Model) bool {
 		return slices.ContainsFunc(m.tabs[0].logLines, func(l string) bool { return strings.Contains(l, "later from pod-here") })
@@ -426,4 +428,13 @@ func TestChildLogsSurviveTabSwitch(t *testing.T) {
 	m.loadTab(m.activeTab)
 	assert.True(t, m.logView.childLogs)
 	assert.Equal(t, poll, m.logView.childPoll)
+}
+
+func TestChildLogsQuitClearsChildState(t *testing.T) {
+	m := Model{}
+	m.logView.childLogs = true
+	m.logView.childPoll = make(chan time.Time, 1)
+	m = m.handleLogKeyQ()
+	assert.False(t, m.logView.childLogs)
+	assert.Nil(t, m.logView.childPoll)
 }

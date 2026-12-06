@@ -377,6 +377,29 @@ exit 1`, nil)
 	assert.NotContains(t, h.calls()[1], "--tail")
 }
 
+func TestChildLogSupervisorRetriesPodThatRestarted(t *testing.T) {
+	list := &stubChildList{}
+	bad := pod("default", "bad", "Running")
+	list.set([]childPod{bad}, nil)
+	h := startHarness(t, list, `echo "error: boom"
+exit 1`, nil)
+	tickUntil := func(cond func() bool, msg string) {
+		eventually(t, func() bool {
+			select {
+			case h.ticks <- time.Now():
+			case <-time.After(10 * time.Millisecond):
+			}
+			return cond()
+		}, msg)
+	}
+	tickUntil(func() bool { return h.sink.count(mark(childMarkError, "")) == 1 }, "gives up")
+	require.Equal(t, maxChildStreamFailures, h.callsFor("bad"))
+
+	bad.restarts++
+	list.set([]childPod{bad}, nil)
+	tickUntil(func() bool { return h.callsFor("bad") > maxChildStreamFailures }, "streams again after the pod restarted")
+}
+
 func TestChildLogSupervisorIgnoresTicksBelowFloor(t *testing.T) {
 	list := &stubChildList{}
 	h := startHarness(t, list, followForever, func(s *childLogSupervisor) { s.minPoll = time.Hour })
