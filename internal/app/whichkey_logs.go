@@ -50,7 +50,7 @@ func wkLogSwitchPodAvailable(c *wkLogCtx) bool {
 }
 
 func wkLogFilterContainersAvailable(c *wkLogCtx) bool {
-	return !c.visual && c.m.logView.parentKind == "" && c.m.actionCtx.kind == "Pod"
+	return !c.visual && c.m.logView.parentKind == "" && c.m.actionCtx.kind == "Pod" && !c.m.logView.childLogs
 }
 
 // whichKeyLogActionList is the log viewer's catalog. Motions and n/N are

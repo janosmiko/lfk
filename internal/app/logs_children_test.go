@@ -98,6 +98,7 @@ func TestActionMenuOffersChildLogs(t *testing.T) {
 		t.Run(tc.rule, func(t *testing.T) {
 			setLabelChildren(t, "Task", ui.ChildRule{Kind: tc.rule, Selector: labelChildSelector})
 			m, _ := labelChildModel(t, taskRT)
+			m.discoveredResources["test-ctx"] = append(m.discoveredResources["test-ctx"], workloadRTs...)
 
 			labels := actionLabels(m.openResourceActionMenu())
 
@@ -122,15 +123,18 @@ func TestActionMenuKeepsNativeLogsOnce(t *testing.T) {
 	assert.Equal(t, 1, n)
 }
 
+// podArg sets $p to the last kubectl argument, the pod name.
+const podArg = "for p; do :; done\n"
+
 // childKubectl installs a fake kubectl that records each call and pid in dir
 // and prints one prefixed line per pod before following forever.
 func childKubectl(t *testing.T) (dir string) {
 	t.Helper()
 	dir = t.TempDir()
-	fakeKubectl(t, `
+	fakeKubectl(t, podArg+`
 echo "$*" >> `+dir+`/calls
-echo $$ > `+dir+`/pid-$2
-echo "[pod/$2/c] hello from $2"
+echo $$ > `+dir+`/pid-$p
+echo "[pod/$p/c] hello from $p"
 exec sleep 30
 `)
 	return dir
@@ -183,7 +187,9 @@ func TestChildLogsStreamAllNamespacesPods(t *testing.T) {
 
 	calls := readCalls(dir)
 	require.Len(t, calls, 2)
-	assert.True(t, slices.ContainsFunc(calls, func(c string) bool { return strings.Contains(c, "pod-there_-n_other") }), calls)
+	assert.True(t, slices.ContainsFunc(calls, func(c string) bool {
+		return strings.Contains(c, "-n_other_") && strings.HasSuffix(c, "_--_pod-there")
+	}), calls)
 
 	ret, _ = m.Update(keyMsg("q"))
 	m = ret.(Model)
@@ -220,11 +226,11 @@ func TestChildLogsBackgroundTabAndQuit(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	dir := t.TempDir()
-	fakeKubectl(t, `
-echo $$ > `+dir+`/pid-$2
-echo "[pod/$2/c] hello from $2"
+	fakeKubectl(t, podArg+`
+echo $$ > `+dir+`/pid-$p
+echo "[pod/$p/c] hello from $p"
 sleep 0.3
-echo "[pod/$2/c] later from $2"
+echo "[pod/$p/c] later from $p"
 exec sleep 30
 `)
 	setLabelChildren(t, "Task", ui.ChildRule{Kind: "Pod", Selector: labelChildSelector})
@@ -266,15 +272,141 @@ func TestChildLogsNoticesReachStatusBar(t *testing.T) {
 	m.logView.ch = make(chan string)
 	m.logView.title = "Logs: Task default/t"
 
-	ret, _ := m.Update(logLineMsg{ch: m.logView.ch, line: childLogsTitleSentinel + "Logs: Task default/t (waiting for pods)"})
+	ret, _ := m.Update(logLineMsg{ch: m.logView.ch, line: mark(childMarkTitle, "Logs: Task default/t (waiting for pods)")})
 	m = ret.(Model)
 	assert.Equal(t, "Logs: Task default/t (waiting for pods)", m.logView.title)
 
-	ret, _ = m.Update(logLineMsg{ch: m.logView.ch, line: childLogsErrSentinel + "Listing child pods failed: forbidden"})
+	ret, _ = m.Update(logLineMsg{ch: m.logView.ch, line: mark(childMarkError, "Listing child pods failed: forbidden")})
 	m = ret.(Model)
 	assert.Equal(t, "Listing child pods failed: forbidden", m.statusMessage)
 	assert.True(t, m.statusMessageErr)
 	assert.Empty(t, m.logView.lines)
+}
+
+// childLogsViewer opens a child logs viewer by hand. actionCtx names a Pod, as
+// it does when another tab ran a Pod action, since tabs share actionCtx.
+func childLogsViewer(t *testing.T) (m Model, argv string, cancelled *bool) {
+	t.Helper()
+	argv = fakeKubectl(t, "")
+	m = basePush80Model()
+	m.openMultiLogViewer("Logs: Task default/t", nil)
+	m.logView.childLogs = true
+	m.logView.ch = make(chan string)
+	cancelled = new(bool)
+	m.logView.cancel = func() { *cancelled = true }
+	m.actionCtx.kind = "Pod"
+	m.actionCtx.name = "other-tab-pod"
+	m.actionCtx.namespace = "default"
+	return m, argv, cancelled
+}
+
+func assertChildLogsKept(t *testing.T, before, after Model, argv string, cancelled *bool) {
+	t.Helper()
+	assert.False(t, *cancelled, "the supervisor keeps running")
+	assert.Equal(t, before.logView.ch, after.logView.ch, "no other stream replaces it")
+	assert.True(t, after.logView.childLogs)
+	assert.Equal(t, modeLogs, after.mode)
+	assert.Equal(t, overlayNone, after.overlay)
+	assert.False(t, after.loading)
+	noKubectlCalled(t, argv)
+}
+
+func TestChildLogsKeysThatWouldRestartShowStatus(t *testing.T) {
+	for _, key := range []string{"c", "\\"} {
+		t.Run(key, func(t *testing.T) {
+			m, argv, cancelled := childLogsViewer(t)
+
+			ret, _ := m.Update(keyMsg(key))
+			got := ret.(Model)
+
+			assertChildLogsKept(t, m, got, argv, cancelled)
+			assert.Contains(t, got.statusMessage, "not available for child pods")
+			assert.True(t, got.statusMessageErr)
+		})
+	}
+	m, _, _ := childLogsViewer(t)
+	assert.False(t, wkLogFilterContainersAvailable(newWKLogCtx(&m)), "which-key does not offer the filter")
+}
+
+func TestChildLogsDisplayTogglesKeepStream(t *testing.T) {
+	for _, key := range []string{ui.ActiveKeybindings.ToggleTimestamps, ui.ActiveKeybindings.TogglePrefixes, ui.ActiveKeybindings.ToggleFollow} {
+		t.Run(key, func(t *testing.T) {
+			t.Setenv("XDG_STATE_HOME", t.TempDir())
+			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+			m, argv, cancelled := childLogsViewer(t)
+
+			ret, _ := m.Update(keyMsg(key))
+
+			assertChildLogsKept(t, m, ret.(Model), argv, cancelled)
+		})
+	}
+}
+
+func TestChildLogsDropStaleSelectorResults(t *testing.T) {
+	cases := map[string]tea.Msg{
+		"one container":  logContainersLoadedMsg{containers: []string{"app"}},
+		"two containers": logContainersLoadedMsg{containers: []string{"app", "sidecar"}},
+		"one pod":        podLogSelectMsg{items: []model.Item{{Name: "p1", Namespace: "default", Kind: "Pod"}}},
+		"two pods":       podLogSelectMsg{items: []model.Item{{Name: "p1", Kind: "Pod"}, {Name: "p2", Kind: "Pod"}}},
+		"pod error":      podLogSelectMsg{err: assert.AnError},
+	}
+	for name, msg := range cases {
+		t.Run(name, func(t *testing.T) {
+			m, argv, cancelled := childLogsViewer(t)
+			m.loading = true
+			m.logView.savedPodName = "other-tab-pod"
+
+			ret, _ := m.Update(msg)
+
+			assertChildLogsKept(t, m, ret.(Model), argv, cancelled)
+		})
+	}
+}
+
+func TestChildLogsNeverAutoReconnect(t *testing.T) {
+	m, argv, cancelled := childLogsViewer(t)
+	require.False(t, m.shouldAutoReconnectLogs())
+
+	ret, _ := m.Update(logStreamRestartMsg{ch: m.logView.ch})
+
+	assertChildLogsKept(t, m, ret.(Model), argv, cancelled)
+}
+
+func TestWatchTickPollsChildLogsOfEveryTab(t *testing.T) {
+	fg, bg := make(chan time.Time, 1), make(chan time.Time, 1)
+	m := Model{watchMode: true, watchTickGen: 1, watchInterval: time.Second}
+	m.logView.childPoll = fg
+	m.tabs = []TabState{{}, {logChildPoll: bg}}
+
+	for range 2 {
+		ret, _ := m.updateWatchTick(watchTickMsg{gen: 1})
+		m = ret.(Model)
+	}
+
+	require.Len(t, fg, 1, "the tab on screen polls")
+	assert.Len(t, bg, 1, "a background tab polls, and a full channel does not block the tick")
+
+	<-fg
+	m.watchMode = false
+	m.updateWatchTick(watchTickMsg{gen: 1})
+	assert.Empty(t, fg, "watch off stops polling")
+}
+
+func TestChildLogsBackgroundNoticeSkipsStatusBar(t *testing.T) {
+	m := basePush80Model()
+	ch := make(chan string)
+	m.tabs = append(m.tabs, TabState{logCh: ch})
+	bg := len(m.tabs) - 1
+	m.setStatusMessage("foreground", false)
+
+	ret, _ := m.Update(logLineMsg{ch: ch, line: mark(childMarkError, "Listing child pods failed: forbidden")})
+	m = ret.(Model)
+	assert.Equal(t, "foreground", m.statusMessage, "a background tab does not take over the status bar")
+
+	ret, _ = m.Update(logLineMsg{ch: ch, line: mark(childMarkTitle, "Logs: Task default/t (2 pods)")})
+	m = ret.(Model)
+	assert.Equal(t, "Logs: Task default/t (2 pods)", m.tabs[bg].logTitle)
+	assert.Empty(t, m.tabs[bg].logLines)
 }
 
 func TestChildLogsSurviveTabSwitch(t *testing.T) {
@@ -286,8 +418,12 @@ func TestChildLogsSurviveTabSwitch(t *testing.T) {
 	m = pumpLogs(t, ret.(Model), cmd, func(m Model) bool { return m.logView.ch != nil })
 	t.Cleanup(m.cancelAllTabLogStreams)
 
+	poll := m.logView.childPoll
+	require.NotNil(t, poll)
 	m.saveCurrentTab()
 	m.logView.childLogs = false
+	m.logView.childPoll = nil
 	m.loadTab(m.activeTab)
 	assert.True(t, m.logView.childLogs)
+	assert.Equal(t, poll, m.logView.childPoll)
 }

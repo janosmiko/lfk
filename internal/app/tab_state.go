@@ -148,6 +148,7 @@ func (m *Model) saveCurrentTab() {
 	t.logPrevious = m.logView.previous
 	t.logIsMulti = m.logView.isMulti
 	t.logChildLogs = m.logView.childLogs
+	t.logChildPoll = m.logView.childPoll
 	t.logTitle = m.logView.title
 	t.logCancel = m.logView.cancel
 	t.logCh = m.logView.ch
@@ -306,6 +307,7 @@ func (m *Model) loadTab(idx int) tea.Cmd {
 	m.logView.previous = t.logPrevious
 	m.logView.isMulti = t.logIsMulti
 	m.logView.childLogs = t.logChildLogs
+	m.logView.childPoll = t.logChildPoll
 	m.logView.title = t.logTitle
 	m.logView.cancel = t.logCancel
 	m.logView.ch = t.logCh

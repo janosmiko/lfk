@@ -110,7 +110,7 @@ func (m Model) updateLogLine(msg logLineMsg) (tea.Model, tea.Cmd) {
 					if m.applyCronJobSentinelLine(msg.line) {
 						return m, tea.Batch(m.readLogChannel(msg.ch), scheduleStatusClear())
 					}
-					if ok, clear := m.applyChildLogsSentinel(msg.line, &m.tabs[i].logTitle); ok {
+					if ok, clear := m.applyChildLogsSentinel(msg.line, &m.tabs[i].logTitle, false); ok {
 						return m, tea.Batch(m.readLogChannel(msg.ch), clear)
 					}
 					m.tabs[i].logLines = append(m.tabs[i].logLines, msg.line)
@@ -136,7 +136,7 @@ func (m Model) updateLogLine(msg logLineMsg) (tea.Model, tea.Cmd) {
 	if m.applyCronJobSentinelLine(msg.line) {
 		return m, tea.Batch(m.waitForLogLine(), scheduleStatusClear())
 	}
-	if ok, clear := m.applyChildLogsSentinel(msg.line, &m.logView.title); ok {
+	if ok, clear := m.applyChildLogsSentinel(msg.line, &m.logView.title, true); ok {
 		return m, tea.Batch(m.waitForLogLine(), clear)
 	}
 	if msg.done {

@@ -11,23 +11,32 @@ import (
 	"sync"
 	"time"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+
 	"github.com/janosmiko/lfk/internal/k8s"
 	"github.com/janosmiko/lfk/internal/logger"
 	"github.com/janosmiko/lfk/internal/model"
 	"github.com/janosmiko/lfk/internal/ui"
 )
 
-// Markers the supervisor sends in the line stream. updateLogLine turns them
+// childLogsSentinel starts a marker the supervisor sends in the line stream,
+// and the byte after it names the marker kind. updateLogLine turns markers
 // into a title or status update, so they never reach a log buffer.
+const childLogsSentinel = "\x00lfk:children\x00"
+
 const (
-	childLogsTitleSentinel = "\x00lfk:children-title\x00"
-	childLogsInfoSentinel  = "\x00lfk:children-info\x00"
-	childLogsErrSentinel   = "\x00lfk:children-error\x00"
+	childMarkTitle = 't'
+	childMarkInfo  = 'i'
+	childMarkError = 'e'
 )
 
 const (
 	maxChildLogStreams     = 20
 	maxChildStreamFailures = 3
+	// A watch interval below this would list the children faster than any
+	// Pod comes and goes.
+	minChildLogsPoll = 5 * time.Second
 )
 
 type childPod struct {
@@ -37,36 +46,60 @@ type childPod struct {
 
 func (p childPod) key() string { return p.ns + "/" + p.name + "/" + p.uid }
 
-// listChildPods resolves the label-selector children to Pods. Workloads expand
-// to the Pods they own. A failed lookup is joined into the error and the Pods
-// found so far are still returned.
+var (
+	podsRT        = model.ResourceTypeEntry{Kind: "Pod", APIVersion: "v1", Resource: "pods", Namespaced: true}
+	replicaSetsRT = model.ResourceTypeEntry{Kind: "ReplicaSet", APIGroup: "apps", APIVersion: "v1", Resource: "replicasets", Namespaced: true}
+	jobsRT        = model.ResourceTypeEntry{Kind: "Job", APIGroup: "batch", APIVersion: "v1", Resource: "jobs", Namespaced: true}
+)
+
+// listChildPods matches workload Pods by owner UID against one list per kind
+// and namespace, so a poll costs the same for 1 or 100 workloads. A failed
+// lookup is joined into the error and the Pods found are still returned.
 func listChildPods(ctx context.Context, c *k8s.Client, kctx string, qs []k8s.LabelChildQuery) ([]childPod, error) {
 	items, err := c.GetLabelChildren(ctx, kctx, qs)
 	errs := []error{err}
 	byKey := map[string]childPod{}
-	addPods := func(owned []model.Item, err error) {
-		errs = append(errs, err)
-		for _, it := range owned {
-			if it.Kind == "Pod" {
-				p := podFromItem(it)
-				byKey[p.key()] = p
-			}
+	addPod := func(it model.Item) {
+		p := podFromItem(it)
+		byKey[p.key()] = p
+	}
+	owners := map[string]bool{}
+	// Deployments and CronJobs own their Pods through a ReplicaSet or a Job.
+	grandOwners := map[string]bool{}
+	var expand []k8s.LabelChildQuery
+	queue := func(rt model.ResourceTypeEntry, ns string) {
+		if !slices.ContainsFunc(expand, func(q k8s.LabelChildQuery) bool { return q.RT.Resource == rt.Resource && q.Namespace == ns }) {
+			expand = append(expand, k8s.LabelChildQuery{RT: rt, Namespace: ns})
 		}
 	}
 	for _, it := range items {
 		switch it.Kind {
 		case "Pod":
-			addPods([]model.Item{it}, nil)
-		case "ReplicaSet":
-			addPods(c.GetOwnedResourcesByRef(ctx, kctx, it.Namespace, it.Kind, it.Name, uidFrom(it.Raw)))
+			addPod(it)
+			continue
+		case "Deployment":
+			grandOwners[uidFrom(it.Raw)] = true
+			queue(replicaSetsRT, it.Namespace)
 		case "CronJob":
-			jobs, err := c.GetOwnedResources(ctx, kctx, it.Namespace, it.Kind, it.Name)
-			errs = append(errs, err)
-			for _, job := range jobs {
-				addPods(c.GetOwnedResources(ctx, kctx, it.Namespace, "Job", job.Name))
-			}
+			grandOwners[uidFrom(it.Raw)] = true
+			queue(jobsRT, it.Namespace)
 		default:
-			addPods(c.GetOwnedResources(ctx, kctx, it.Namespace, it.Kind, it.Name))
+			owners[uidFrom(it.Raw)] = true
+		}
+		queue(podsRT, it.Namespace)
+	}
+	if len(expand) > 0 {
+		listed, err := c.GetLabelChildren(ctx, kctx, expand)
+		errs = append(errs, err)
+		for _, it := range listed {
+			if it.Kind != "Pod" && ownedByAny(it, grandOwners) {
+				owners[uidFrom(it.Raw)] = true
+			}
+		}
+		for _, it := range listed {
+			if it.Kind == "Pod" && ownedByAny(it, owners) {
+				addPod(it)
+			}
 		}
 	}
 	pods := slices.Collect(maps.Values(byKey))
@@ -74,6 +107,11 @@ func listChildPods(ctx context.Context, c *k8s.Client, kctx string, qs []k8s.Lab
 		return cmp.Or(strings.Compare(a.ns, b.ns), strings.Compare(a.name, b.name), strings.Compare(a.uid, b.uid))
 	})
 	return pods, errors.Join(errs...)
+}
+
+func ownedByAny(it model.Item, uids map[string]bool) bool {
+	u := unstructured.Unstructured{Object: it.Raw}
+	return slices.ContainsFunc(u.GetOwnerReferences(), func(r metav1.OwnerReference) bool { return uids[string(r.UID)] })
 }
 
 func podFromItem(it model.Item) childPod {
@@ -99,7 +137,7 @@ type childStreamPlan struct {
 
 // planChildStreams decides which streams to start and stop. A failed list
 // stops nothing, so a flaky API server does not drop streams.
-func planChildStreams(listed []childPod, active, done map[string]bool, listFailed bool, limit int) childStreamPlan {
+func planChildStreams(listed []childPod, active map[string]*childStream, done map[string]bool, listFailed bool, limit int) childStreamPlan {
 	var p childStreamPlan
 	if !listFailed {
 		for k := range active {
@@ -112,7 +150,7 @@ func planChildStreams(listed []childPod, active, done map[string]bool, listFaile
 	running := len(active) - len(p.stop)
 	var want []childPod
 	for _, c := range listed {
-		if !active[c.key()] && !done[c.key()] && streamablePhase(c.phase) {
+		if _, ok := active[c.key()]; !ok && !done[c.key()] && streamablePhase(c.phase) {
 			want = append(want, c)
 		}
 	}
@@ -133,6 +171,7 @@ type childStream struct {
 type childStreamExit struct {
 	stream *childStream
 	err    error
+	logged bool
 }
 
 // childLogSupervisor keeps one kubectl logs stream per child Pod and
@@ -148,22 +187,25 @@ type childLogSupervisor struct {
 	title      string
 	tail       int
 	limit      int
+	minPoll    time.Duration
 	openedAt   time.Time
 
-	active     map[string]*childStream
-	done       map[string]bool
-	since      map[string]time.Time
-	fails      map[string]int
-	exits      chan childStreamExit
-	lastTitle  string
-	lastNotice string
+	active      map[string]*childStream
+	done        map[string]bool
+	since       map[string]time.Time
+	fails       map[string]int
+	exits       chan childStreamExit
+	lastTitle   string
+	lastListErr string
+	lastCapped  string
+	lastPoll    time.Time
 }
 
 func newChildLogSupervisor(list func(context.Context) ([]childPod, error), ticks <-chan time.Time, kubectl, kubeconfig, kctx, title string) *childLogSupervisor {
 	return &childLogSupervisor{
 		list: list, ticks: ticks, out: make(chan string, 256),
 		kubectl: kubectl, kubeconfig: kubeconfig, kctx: kctx, title: title,
-		tail: ui.ConfigLogTailLines, limit: maxChildLogStreams, openedAt: time.Now(),
+		tail: ui.ConfigLogTailLines, limit: maxChildLogStreams, minPoll: minChildLogsPoll, openedAt: time.Now(),
 		active: map[string]*childStream{}, done: map[string]bool{},
 		since: map[string]time.Time{}, fails: map[string]int{},
 		exits: make(chan childStreamExit),
@@ -182,7 +224,9 @@ func (s *childLogSupervisor) run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-s.ticks:
-			s.reconcile(ctx, &wg)
+			if time.Since(s.lastPoll) >= s.minPoll {
+				s.reconcile(ctx, &wg)
+			}
 		case e := <-s.exits:
 			s.onExit(ctx, e)
 		}
@@ -190,15 +234,12 @@ func (s *childLogSupervisor) run(ctx context.Context) {
 }
 
 func (s *childLogSupervisor) reconcile(ctx context.Context, wg *sync.WaitGroup) {
+	s.lastPoll = time.Now()
 	pods, err := s.list(ctx)
 	if ctx.Err() != nil {
 		return
 	}
-	active := make(map[string]bool, len(s.active))
-	for k := range s.active {
-		active[k] = true
-	}
-	plan := planChildStreams(pods, active, s.done, err != nil, s.limit)
+	plan := planChildStreams(pods, s.active, s.done, err != nil, s.limit)
 	for _, k := range plan.stop {
 		s.active[k].cancel()
 		delete(s.active, k)
@@ -210,14 +251,15 @@ func (s *childLogSupervisor) reconcile(ctx context.Context, wg *sync.WaitGroup) 
 		s.forgetGone(pods)
 	}
 
-	switch {
-	case err != nil:
-		s.notify(ctx, childLogsErrSentinel, "Listing child pods failed: "+err.Error())
-	case plan.capped > 0:
-		s.notify(ctx, childLogsInfoSentinel, fmt.Sprintf("Streaming %d of %d pods, the limit is %d", s.limit, plan.capped, s.limit))
-	default:
-		s.lastNotice = ""
+	listErr, capped := "", ""
+	if err != nil {
+		listErr = "Listing child pods failed: " + err.Error()
 	}
+	if plan.capped > 0 {
+		capped = fmt.Sprintf("Streaming %d of %d pods, the limit is %d", s.limit, plan.capped, s.limit)
+	}
+	s.notifyOnChange(ctx, &s.lastListErr, childMarkError, listErr)
+	s.notifyOnChange(ctx, &s.lastCapped, childMarkInfo, capped)
 	suffix := fmt.Sprintf(" (%d pods)", len(s.active))
 	switch {
 	case len(s.active) == 1:
@@ -227,13 +269,13 @@ func (s *childLogSupervisor) reconcile(ctx context.Context, wg *sync.WaitGroup) 
 	}
 	if t := s.title + suffix; t != s.lastTitle {
 		s.lastTitle = t
-		s.send(ctx, childLogsTitleSentinel+t)
+		s.mark(ctx, childMarkTitle, t)
 	}
 }
 
 func (s *childLogSupervisor) startStream(ctx context.Context, wg *sync.WaitGroup, p childPod) {
 	args := []string{
-		"logs", p.name, "-n", p.ns, "--context", s.kctx, "--all-containers=true", "--prefix",
+		"logs", "-n", p.ns, "--context", s.kctx, "--all-containers=true", "--prefix",
 		"--ignore-errors", "-f", "--timestamps", "--max-log-requests=20",
 	}
 	// A restart resumes where the last stream ended. A Pod created after the
@@ -243,6 +285,7 @@ func (s *childLogSupervisor) startStream(ctx context.Context, wg *sync.WaitGroup
 	} else if s.tail > 0 && !p.created.After(s.openedAt) {
 		args = append(args, fmt.Sprintf("--tail=%d", s.tail))
 	}
+	args = append(args, "--", p.name)
 	podCtx, cancel := context.WithCancel(ctx)
 	cmd, stdout, err := startKubectl(podCtx, s.kubectl, s.kubeconfig, args)
 	if err != nil {
@@ -254,10 +297,10 @@ func (s *childLogSupervisor) startStream(ctx context.Context, wg *sync.WaitGroup
 	st := &childStream{pod: p, cancel: cancel}
 	s.active[p.key()] = st
 	wg.Go(func() {
-		pumpLines(podCtx, stdout, s.out)
+		logged := pumpLines(podCtx, stdout, s.out)
 		err := cmd.Wait()
 		select {
-		case s.exits <- childStreamExit{stream: st, err: err}:
+		case s.exits <- childStreamExit{stream: st, err: err, logged: logged}:
 		case <-ctx.Done():
 		}
 	})
@@ -271,6 +314,10 @@ func (s *childLogSupervisor) onExit(ctx context.Context, e childStreamExit) {
 	delete(s.active, k)
 	e.stream.cancel()
 	s.since[k] = time.Now()
+	// Only failures in a row count toward giving up.
+	if e.err == nil || e.logged {
+		delete(s.fails, k)
+	}
 	if e.err != nil {
 		s.fail(ctx, e.stream.pod, e.err)
 		return
@@ -285,7 +332,7 @@ func (s *childLogSupervisor) fail(ctx context.Context, p childPod, err error) {
 	s.fails[k]++
 	if s.fails[k] >= maxChildStreamFailures {
 		s.done[k] = true
-		s.notify(ctx, childLogsErrSentinel, fmt.Sprintf("Stopped streaming pod %s/%s: %v", p.ns, p.name, err))
+		s.mark(ctx, childMarkError, fmt.Sprintf("Stopped streaming pod %s/%s: %v", p.ns, p.name, err))
 	}
 }
 
@@ -301,13 +348,20 @@ func (s *childLogSupervisor) forgetGone(listed []childPod) {
 	maps.DeleteFunc(s.fails, func(k string, _ int) bool { return !seen[k] })
 }
 
-// notify sends a status notice only when it differs from the last one.
-func (s *childLogSupervisor) notify(ctx context.Context, sentinel, msg string) {
-	if msg == s.lastNotice {
+// notifyOnChange sends msg only when it differs from *last. An empty msg
+// clears *last, so the notice fires again if the condition comes back.
+func (s *childLogSupervisor) notifyOnChange(ctx context.Context, last *string, kind byte, msg string) {
+	if msg == *last {
 		return
 	}
-	s.lastNotice = msg
-	s.send(ctx, sentinel+msg)
+	*last = msg
+	if msg != "" {
+		s.mark(ctx, kind, msg)
+	}
+}
+
+func (s *childLogSupervisor) mark(ctx context.Context, kind byte, msg string) {
+	s.send(ctx, childLogsSentinel+string(kind)+msg)
 }
 
 func (s *childLogSupervisor) send(ctx context.Context, line string) {

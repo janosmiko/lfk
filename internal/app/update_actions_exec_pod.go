@@ -45,7 +45,7 @@ func (m Model) executeActionLogsWithTail(pendingLabel string, tailLines int) (te
 	ctx := m.actionCtx.context
 	kind := m.actionCtx.kind
 	if m.actionCtx.containerName == "" && !kindHasNativeLogs(kind) {
-		if pendingLabel == "Logs" && childLogsKind(kind) {
+		if pendingLabel == "Logs" {
 			return m.startChildLogs()
 		}
 		m.setStatusMessage("No logs for "+kind, true)

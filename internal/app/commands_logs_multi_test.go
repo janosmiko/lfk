@@ -131,3 +131,16 @@ func drainMultiLogLines(t *testing.T, m Model, cmd tea.Cmd, n int) Model {
 	require.Len(t, seen, n, "expected a line from each of the %d streams", n)
 	return m
 }
+
+func TestPumpLinesTruncatesOverlongLine(t *testing.T) {
+	ch := make(chan string, 4)
+	pumpLines(t.Context(), strings.NewReader(strings.Repeat("x", 2<<20)+"\nnext\nlast"), ch)
+	close(ch)
+	var got []string
+	for l := range ch {
+		got = append(got, l)
+	}
+	require.Len(t, got, 3, "a long line must not stop the stream")
+	assert.Len(t, got[0], 1<<20)
+	assert.Equal(t, []string{"next", "last"}, got[1:])
+}

@@ -2,6 +2,7 @@ package app
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -182,16 +183,30 @@ func startKubectl(ctx context.Context, kubectlPath, kubeconfig string, args []st
 	return cmd, stdout, nil
 }
 
-// pumpLines sends each line of r to ch until r ends or ctx is cancelled.
-func pumpLines(ctx context.Context, r io.Reader, ch chan<- string) {
-	scanner := bufio.NewScanner(r)
-	scanner.Buffer(make([]byte, 0, 256*1024), 1024*1024)
-	for scanner.Scan() {
-		select {
-		case ch <- scanner.Text():
-		case <-ctx.Done():
-			return
+const maxLogLineBytes = 1 << 20
+
+// pumpLines cuts an over-long line short, as stopping on it leaves kubectl
+// blocked on a full pipe. logged is set by a "[pod/" line from --prefix,
+// which kubectl's own errors never carry.
+func pumpLines(ctx context.Context, r io.Reader, ch chan<- string) (logged bool) {
+	br := bufio.NewReaderSize(r, 256*1024)
+	var line []byte
+	for {
+		frag, more, err := br.ReadLine()
+		if err != nil {
+			return logged
 		}
+		line = append(line, frag[:min(len(frag), maxLogLineBytes-len(line))]...)
+		if more {
+			continue
+		}
+		select {
+		case ch <- string(line):
+		case <-ctx.Done():
+			return logged
+		}
+		logged = logged || bytes.HasPrefix(line, []byte("[pod/"))
+		line = line[:0]
 	}
 }
 

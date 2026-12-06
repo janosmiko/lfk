@@ -61,7 +61,7 @@ func (m Model) openResourceActionMenu() Model {
 		// core-node kubectl verbs.
 		actions = model.ActionsForLonghornNode()
 	default:
-		actions = withChildLogsAction(model.ActionsForKind(kind), kind)
+		actions = m.withChildLogsAction(model.ActionsForKind(kind), kind)
 	}
 
 	// Append user-defined custom actions for this resource kind.

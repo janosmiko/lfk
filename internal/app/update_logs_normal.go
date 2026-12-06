@@ -530,6 +530,10 @@ func (m Model) handleLogKeyZero() Model {
 
 func (m Model) handleLogKeyOther() (tea.Model, tea.Cmd) {
 	m.logView.lineInput = ""
+	if m.logView.childLogs {
+		m.setStatusMessage("Pod and container filters are not available for child pods", true)
+		return m, scheduleStatusClear()
+	}
 	if m.logView.parentKind != "" {
 		// Group resource: show pod selector to switch between pods.
 		m.logView.savedPodName = m.actionCtx.name

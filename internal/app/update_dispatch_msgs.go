@@ -133,6 +133,7 @@ func (m Model) updateWatchTick(msg watchTickMsg) (tea.Model, tea.Cmd) {
 	if msg.gen != m.watchTickGen {
 		return m, nil
 	}
+	m.pollChildLogs()
 	// No explicit backpressure gate here: the scheduler's in-flight coalescing
 	// (Registry.Submit dedups against an identical RUNNING task, not just the
 	// queue) already gives this loop fixed-DELAY semantics under load — a tick
