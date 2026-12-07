@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.24](https://github.com/janosmiko/lfk/compare/v0.19.23...v0.19.24) (2026-12-07)
+
+
+### Features
+
+* stream logs of label-selector children ([#971](https://github.com/janosmiko/lfk/issues/971)) ([06f57b6](https://github.com/janosmiko/lfk/commit/06f57b6a0a293f534a50a428812ff690ac59533e))
+
 ## [0.19.23](https://github.com/janosmiko/lfk/compare/v0.19.22...v0.19.23) (2026-12-01)
 
 
