@@ -728,7 +728,7 @@ Template variables:
 
 lfk skips a rule with an invalid selector. It skips a `Pod` parent because pods list containers. If a list is forbidden, the status bar shows the error and the other rules still return.
 
-If a rule lists Pods or a built-in workload (Deployment, StatefulSet, DaemonSet, ReplicaSet, Job, CronJob), a parent kind without its own Logs gets Logs (`L` in the action menu, or `Ctrl+L`). Pods, Deployments, StatefulSets, DaemonSets, Jobs and CronJobs keep their own Logs. The log viewer follows every matching Pod, up to 20. It lists the children again on each watch refresh, at most every 5 seconds, so new Pods start streaming and removed Pods stop.
+If a rule lists Pods or a built-in workload (Deployment, StatefulSet, DaemonSet, ReplicaSet, Job, CronJob), a parent kind without its own Logs gets Logs (`L` in the action menu, or `Ctrl+L`). Pods, Deployments, StatefulSets, DaemonSets, Jobs, CronJobs, Services and Argo Workflows keep their own Logs. The log viewer follows every matching Pod, up to 20. It lists the children again on each watch refresh, at most every 5 seconds, so new Pods start streaming and removed Pods stop.
 
 ## Resource templates
 

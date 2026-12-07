@@ -602,7 +602,7 @@ Tail-first loading: Full Logs (`Ctrl+L` key or action menu `L`) load the last 10
 
 Auto-reconnect across init containers: when viewing logs for a single Pod in all-containers mode (no specific container selected via `\`), the stream automatically reconnects each time kubectl exits — e.g. as init containers transition. The reconnect is silent. After several consecutive empty reconnects the viewer stops retrying.
 
-Child pod logs: on a kind without its own Logs (Deployments, Jobs and Pods keep theirs) that has a [`children`](config-reference.md#label-selector-children) rule, Logs follows every matching Pod, up to 20. The viewer picks up new Pods and stops removed ones on each watch refresh, at most every 5 seconds. `c` and `\` are not available there, and `Ctrl+S` saves the loaded lines.
+Child pod logs: on a kind without its own Logs (for example Pods, Deployments and Services keep theirs) that has a [`children`](config-reference.md#label-selector-children) rule, Logs follows every matching Pod, up to 20. The viewer picks up new Pods and stops removed ones on each watch refresh, at most every 5 seconds. `c` and `\` are not available there, and `Ctrl+S` saves the loaded lines.
 
 ## Log Top
 
