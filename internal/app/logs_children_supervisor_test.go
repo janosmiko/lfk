@@ -372,9 +372,25 @@ exit 1`, nil)
 	h.tick()
 	h.tick()
 	assert.Equal(t, maxChildStreamFailures, h.callsFor("bad"))
-	// A retry resumes after the failure instead of tailing the shown lines again.
-	assert.Contains(t, h.calls()[1], "--since-time=")
-	assert.NotContains(t, h.calls()[1], "--tail")
+	// No pod line was delivered, so a retry repeats the original request.
+	assert.NotContains(t, h.calls()[1], "--since-time=")
+}
+
+func TestChildLogSupervisorResumesFromLastDeliveredTimestamp(t *testing.T) {
+	list := &stubChildList{}
+	list.set([]childPod{pod("default", "flaky", "Running")}, nil)
+	h := startHarness(t, list, `echo "[pod/$p/c] 2024-05-01T10:00:00.123456789Z hi"
+exit 1`, nil)
+
+	eventually(t, func() bool {
+		select {
+		case h.ticks <- time.Now():
+		case <-time.After(10 * time.Millisecond):
+		}
+		return h.callsFor("flaky") >= 2
+	}, "stream restarts")
+	assert.NotContains(t, h.calls()[0], "--since-time=")
+	assert.Contains(t, h.calls()[1], "--since-time=2024-05-01T10:00:00Z")
 }
 
 func TestChildLogSupervisorRetriesPodThatRestarted(t *testing.T) {
@@ -522,6 +538,24 @@ func TestChildLogSupervisorCloseKillsEverything(t *testing.T) {
 	for _, p := range []string{"a", "b"} {
 		assertProcessGone(t, filepath.Join(h.dir, "pid-"+p))
 	}
+}
+
+func TestWhichKeyChildLogsUsesRowClusterInUnionView(t *testing.T) {
+	setLabelChildren(t, "Task", ui.ChildRule{Kind: "Pod", Selector: labelChildSelector})
+	m, _ := labelChildModel(t, taskRT)
+	m.unionMode = true
+	m.nav.Context = UnionContextSentinel
+	m.nav.Level = model.LevelResources
+	m.middleItems[0].ClusterName = "test-ctx"
+
+	var avail func(*wkCtx) bool
+	for _, a := range whichKeyExplorerActionList {
+		if a.Label == "Logs (fullscreen)" {
+			avail = a.Avail
+		}
+	}
+	require.NotNil(t, avail)
+	assert.True(t, avail(newWKCtx(&m)))
 }
 
 func TestChildLogsQueriesKeepWorkloadKindsOnly(t *testing.T) {

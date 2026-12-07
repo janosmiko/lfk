@@ -146,6 +146,14 @@ func TestPumpLinesTruncatesOverlongLine(t *testing.T) {
 	assert.Equal(t, []string{"next", "last"}, got[1:])
 }
 
+func TestPumpLinesEmitsUnterminatedLineAtBufferMultiple(t *testing.T) {
+	ch := make(chan string, 2)
+	pumpLines(t.Context(), strings.NewReader(strings.Repeat("x", 256*1024)), ch)
+	close(ch)
+	got := <-ch
+	assert.Len(t, got, 256*1024, "the last line must not be dropped at EOF")
+}
+
 func TestPumpLinesTruncatesOnRuneBoundary(t *testing.T) {
 	ch := make(chan string, 2)
 	line := strings.Repeat("x", maxLogLineBytes-1) + "é" + "tail"

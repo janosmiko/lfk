@@ -189,7 +189,8 @@ type childStream struct {
 type childStreamExit struct {
 	stream *childStream
 	err    error
-	logged bool
+	// lastPod is the last prefixed Pod line the stream delivered, if any.
+	lastPod string
 }
 
 // childLogSupervisor keeps one kubectl logs stream per child Pod and
@@ -322,10 +323,10 @@ func (s *childLogSupervisor) startStream(ctx context.Context, wg *sync.WaitGroup
 	st := &childStream{pod: p, cancel: cancel}
 	s.active[p.key()] = st
 	wg.Go(func() {
-		logged := pumpLines(podCtx, stdout, s.out)
+		lastPod := pumpLines(podCtx, stdout, s.out)
 		err := cmd.Wait()
 		select {
-		case s.exits <- childStreamExit{stream: st, err: err, logged: logged}:
+		case s.exits <- childStreamExit{stream: st, err: err, lastPod: lastPod}:
 		case <-ctx.Done():
 		}
 	})
@@ -338,9 +339,12 @@ func (s *childLogSupervisor) onExit(ctx context.Context, e childStreamExit) {
 	}
 	delete(s.active, k)
 	e.stream.cancel()
-	s.since[k] = time.Now()
+	// Without a delivered line the next attempt repeats the original request.
+	if e.lastPod != "" {
+		s.since[k] = lineTimestamp(e.lastPod, time.Now())
+	}
 	// Only failures in a row count toward giving up.
-	if e.err == nil || e.logged {
+	if e.err == nil || e.lastPod != "" {
 		delete(s.fails, k)
 	}
 	if e.err != nil {
@@ -350,6 +354,20 @@ func (s *childLogSupervisor) onExit(ctx context.Context, e childStreamExit) {
 	if e.stream.pod.phase != "Running" {
 		s.giveUp(e.stream.pod)
 	}
+}
+
+// lineTimestamp reads the --timestamps value after the "[pod/name/c] " prefix.
+func lineTimestamp(line string, fallback time.Time) time.Time {
+	_, rest, ok := strings.Cut(line, "] ")
+	if !ok {
+		return fallback
+	}
+	ts, _, _ := strings.Cut(rest, " ")
+	t, err := time.Parse(time.RFC3339Nano, ts)
+	if err != nil {
+		return fallback
+	}
+	return t
 }
 
 func (s *childLogSupervisor) giveUp(p childPod) {

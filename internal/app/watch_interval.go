@@ -32,6 +32,17 @@ func (m *Model) startWatchChain() tea.Cmd {
 	return scheduleWatchTick(m.activeWatchInterval(), m.watchTickGen)
 }
 
+// otherTabWatching reports whether a background tab has watch mode on. The one
+// tick chain serves every tab, so it must outlive a tab that has watch off.
+func (m Model) otherTabWatching() bool {
+	for i, t := range m.tabs {
+		if i != m.activeTab && t.watchMode {
+			return true
+		}
+	}
+	return false
+}
+
 // resolveBackgroundInterval returns the background watch interval from opts when set
 // (> 0), otherwise falls back to the config global.
 func resolveBackgroundInterval(opts StartupOptions) time.Duration {

@@ -154,11 +154,22 @@ func runningPod(name, ns string) *unstructured.Unstructured {
 // pumpLogs feeds log channel messages through Update until done reports true.
 func pumpLogs(t *testing.T, m Model, cmd tea.Cmd, done func(Model) bool) Model {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.After(5 * time.Second)
+	t.Cleanup(func() {
+		if m.logView.cancel != nil {
+			m.logView.cancel()
+		}
+	})
 	for !done(m) {
 		require.NotNil(t, cmd, "log stream ended early")
-		require.True(t, time.Now().Before(deadline), "timed out, title %q, status %q, lines %q", m.logView.title, m.statusMessage, m.logView.lines)
-		msg := cmd()
+		result := make(chan tea.Msg, 1)
+		go func() { result <- cmd() }()
+		var msg tea.Msg
+		select {
+		case msg = <-result:
+		case <-deadline:
+			t.Fatalf("timed out, title %q, status %q, lines %q", m.logView.title, m.statusMessage, m.logView.lines)
+		}
 		lm, ok := msg.(logLineMsg)
 		require.True(t, ok, "want a log line, got %T", msg)
 		var next tea.Model
@@ -361,6 +372,26 @@ func TestChildLogsDropStaleSelectorResults(t *testing.T) {
 			ret, _ := m.Update(msg)
 
 			assertChildLogsKept(t, m, ret.(Model), argv, cancelled)
+		})
+	}
+}
+
+func TestChildLogsDropStaleSelectorResultsInLogTop(t *testing.T) {
+	cases := map[string]tea.Msg{
+		"one container": logContainersLoadedMsg{containers: []string{"app"}},
+		"one pod":       podLogSelectMsg{items: []model.Item{{Name: "p1", Namespace: "default", Kind: "Pod"}}},
+	}
+	for name, msg := range cases {
+		t.Run(name, func(t *testing.T) {
+			m, argv, cancelled := childLogsViewer(t)
+			m.mode = modeLogTop
+
+			ret, _ := m.Update(msg)
+
+			got := ret.(Model)
+			assert.False(t, *cancelled, "the supervisor keeps running")
+			assert.Equal(t, m.logView.ch, got.logView.ch, "no other stream replaces it")
+			noKubectlCalled(t, argv)
 		})
 	}
 }

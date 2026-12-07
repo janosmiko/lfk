@@ -127,7 +127,7 @@ func (m Model) pollChildLogs() {
 // A child logs viewer never starts one, so a result that lands on it belongs
 // to another viewer, and acting on it would replace the child pod streams.
 func (m Model) childLogsOnScreen() bool {
-	return m.mode == modeLogs && m.logView.childLogs
+	return m.logView.childLogs && (m.mode == modeLogs || m.mode == modeLogTop)
 }
 
 // applyChildLogsSentinel turns a supervisor marker into a title or status

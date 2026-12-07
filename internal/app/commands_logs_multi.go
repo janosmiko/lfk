@@ -2,7 +2,6 @@ package app
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -187,22 +186,24 @@ func startKubectl(ctx context.Context, kubectlPath, kubeconfig string, args []st
 const maxLogLineBytes = 1 << 20
 
 // pumpLines cuts an over-long line short, as stopping on it leaves kubectl
-// blocked on a full pipe. logged is set by a "[pod/" line from --prefix,
+// blocked on a full pipe. lastPod is the last "[pod/" line from --prefix,
 // which kubectl's own errors never carry.
-func pumpLines(ctx context.Context, r io.Reader, ch chan<- string) (logged bool) {
+func pumpLines(ctx context.Context, r io.Reader, ch chan<- string) (lastPod string) {
 	br := bufio.NewReaderSize(r, 256*1024)
 	var line []byte
 	cut := false
 	for {
 		frag, more, err := br.ReadLine()
-		if err != nil {
-			return logged
+		if err != nil && len(line) == 0 {
+			return lastPod
 		}
-		keep := min(len(frag), maxLogLineBytes-len(line))
-		cut = cut || keep < len(frag)
-		line = append(line, frag[:keep]...)
-		if more {
-			continue
+		if err == nil {
+			keep := min(len(frag), maxLogLineBytes-len(line))
+			cut = cut || keep < len(frag)
+			line = append(line, frag[:keep]...)
+			if more {
+				continue
+			}
 		}
 		if cut {
 			// Drop a rune the cut split, so the line stays valid UTF-8.
@@ -215,12 +216,18 @@ func pumpLines(ctx context.Context, r io.Reader, ch chan<- string) (logged bool)
 			}
 			cut = false
 		}
+		text := string(line)
 		select {
-		case ch <- string(line):
+		case ch <- text:
 		case <-ctx.Done():
-			return logged
+			return lastPod
 		}
-		logged = logged || bytes.HasPrefix(line, []byte("[pod/"))
+		if strings.HasPrefix(text, "[pod/") {
+			lastPod = text
+		}
+		if err != nil {
+			return lastPod
+		}
 		line = line[:0]
 	}
 }
