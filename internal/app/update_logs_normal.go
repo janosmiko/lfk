@@ -29,6 +29,8 @@ func (m Model) handleLogKeyQ() Model {
 		m.logView.historyCancel = nil
 	}
 	m.logView.ch = nil
+	m.logView.childLogs = false
+	m.logView.childPoll = nil
 	m.mode = modeExplorer
 	m.logView.lineInput = ""
 	m.logView.searchQuery = ""
@@ -476,6 +478,10 @@ func (m Model) handleLogKeyS2() (tea.Model, tea.Cmd) {
 }
 
 func (m Model) handleLogKeyCtrlS() (tea.Model, tea.Cmd) {
+	if m.logView.childLogs {
+		// No single kubectl call fetches every child Pod's full log.
+		return m.handleLogKeyS2()
+	}
 	m.logView.lineInput = ""
 	m.setStatusMessage("Saving all logs...", false)
 	return m, m.saveAllLogs()
@@ -483,6 +489,10 @@ func (m Model) handleLogKeyCtrlS() (tea.Model, tea.Cmd) {
 
 func (m Model) handleLogKeyC() (tea.Model, tea.Cmd) {
 	m.logView.lineInput = ""
+	if m.logView.childLogs {
+		m.setStatusMessage("Previous logs are not available for child pods", true)
+		return m, scheduleStatusClear()
+	}
 	m.logView.previous = !m.logView.previous
 	// --previous is incompatible with -f (follow).
 	if m.logView.previous {
@@ -522,6 +532,10 @@ func (m Model) handleLogKeyZero() Model {
 
 func (m Model) handleLogKeyOther() (tea.Model, tea.Cmd) {
 	m.logView.lineInput = ""
+	if m.logView.childLogs {
+		m.setStatusMessage("Pod and container filters are not available for child pods", true)
+		return m, scheduleStatusClear()
+	}
 	if m.logView.parentKind != "" {
 		// Group resource: show pod selector to switch between pods.
 		m.logView.savedPodName = m.actionCtx.name

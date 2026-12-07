@@ -110,6 +110,9 @@ func (m Model) updateLogLine(msg logLineMsg) (tea.Model, tea.Cmd) {
 					if m.applyCronJobSentinelLine(msg.line) {
 						return m, tea.Batch(m.readLogChannel(msg.ch), scheduleStatusClear())
 					}
+					if ok, clear := m.applyChildLogsSentinel(msg.line, &m.tabs[i].logTitle, false); ok {
+						return m, tea.Batch(m.readLogChannel(msg.ch), clear)
+					}
 					m.tabs[i].logLines = append(m.tabs[i].logLines, msg.line)
 					// Bound the background tab's buffer; shift its saved
 					// offsets so restoring the tab lands on the same content.
@@ -132,6 +135,9 @@ func (m Model) updateLogLine(msg logLineMsg) (tea.Model, tea.Cmd) {
 	}
 	if m.applyCronJobSentinelLine(msg.line) {
 		return m, tea.Batch(m.waitForLogLine(), scheduleStatusClear())
+	}
+	if ok, clear := m.applyChildLogsSentinel(msg.line, &m.logView.title, true); ok {
+		return m, tea.Batch(m.waitForLogLine(), clear)
 	}
 	if msg.done {
 		// When following all containers of a single Pod, the stream ends as

@@ -589,6 +589,8 @@ type TabState struct {
 	logTimestamps     bool
 	logPrevious       bool
 	logIsMulti        bool
+	logChildLogs      bool
+	logChildPoll      chan time.Time
 	logTitle          string
 	logCancel         context.CancelFunc
 	logCh             chan string

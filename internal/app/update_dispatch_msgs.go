@@ -126,13 +126,18 @@ func (m Model) updateStartupTip(msg startupTipMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) updateWatchTick(msg watchTickMsg) (tea.Model, tea.Cmd) {
-	if !m.watchMode {
-		return m, nil
-	}
 	// Retire ticks from a superseded chain (interval changed on focus/idle).
 	if msg.gen != m.watchTickGen {
 		return m, nil
 	}
+	if !m.watchMode {
+		if m.otherTabWatching() {
+			m.pollChildLogs()
+			return m, scheduleWatchTick(m.activeWatchInterval(), m.watchTickGen)
+		}
+		return m, nil
+	}
+	m.pollChildLogs()
 	// No explicit backpressure gate here: the scheduler's in-flight coalescing
 	// (Registry.Submit dedups against an identical RUNNING task, not just the
 	// queue) already gives this loop fixed-DELAY semantics under load — a tick

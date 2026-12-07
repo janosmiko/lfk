@@ -61,7 +61,7 @@ func (m Model) openResourceActionMenu() Model {
 		// core-node kubectl verbs.
 		actions = model.ActionsForLonghornNode()
 	default:
-		actions = model.ActionsForKind(kind)
+		actions = m.withChildLogsAction(model.ActionsForKind(kind), kind)
 	}
 
 	// Append user-defined custom actions for this resource kind.
@@ -691,6 +691,10 @@ func (m Model) executeBulkAction(actionLabel string) (tea.Model, tea.Cmd) {
 	case "Logs":
 		m.overlay = 0
 		m.bulkMode = false
+		if noLogs, ok := bulkNoLogsKind(m.bulkItems, kind); ok {
+			m.setStatusMessage("No logs for "+noLogs, true)
+			return m, scheduleStatusClear()
+		}
 		return m.startMultiLogStream(m.bulkItems)
 	case "Delete":
 		m.confirmAction = fmt.Sprintf("%d resources%s", len(m.bulkItems), clustersSuffix)

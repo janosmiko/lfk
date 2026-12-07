@@ -47,6 +47,9 @@ func (m Model) updatePodSelect(msg podSelectMsg) (tea.Model, tea.Cmd) {
 
 func (m Model) updatePodLogSelect(msg podLogSelectMsg) (tea.Model, tea.Cmd) {
 	m.loading = false
+	if m.childLogsOnScreen() {
+		return m, nil
+	}
 	if msg.err != nil {
 		if errors.Is(msg.err, errCronJobNoRuns) {
 			m.setStatusMessage("No runs yet for CronJob "+m.actionCtx.name, true)
@@ -177,6 +180,9 @@ func (m Model) updatePodStartup(msg podStartupMsg) (tea.Model, tea.Cmd) {
 
 func (m Model) updateLogContainersLoaded(msg logContainersLoadedMsg) (tea.Model, tea.Cmd) {
 	m.loading = false
+	if m.childLogsOnScreen() {
+		return m, nil
+	}
 	if msg.err != nil {
 		m.setErrorFromErr("Failed to load containers: ", msg.err)
 		m.overlay = overlayNone

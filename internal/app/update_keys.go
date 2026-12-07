@@ -448,7 +448,9 @@ func (m Model) handleKeyWatchMode() (tea.Model, tea.Cmd) {
 	}
 	// Bump the generation so any in-flight tick from the now-stopped chain is
 	// ignored on arrival.
-	m.watchTickGen++
+	if !m.otherTabWatching() {
+		m.watchTickGen++
+	}
 	m.setStatusMessage("Watch mode OFF", false)
 	return m, scheduleStatusClear()
 }

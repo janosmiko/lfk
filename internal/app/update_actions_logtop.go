@@ -29,6 +29,7 @@ func (m Model) executeActionLogTop() (tea.Model, tea.Cmd) {
 	m.logView.hidePrefixes = !m.viewerPrefs[prefLogShowPrefixes]
 	m.logView.previous = false
 	m.logView.isMulti = false
+	m.logView.childLogs = false
 	m.logView.multiItems = nil
 	m.logView.containers = nil
 	// An empty selectedContainers means "show all"; a [""] slice would filter

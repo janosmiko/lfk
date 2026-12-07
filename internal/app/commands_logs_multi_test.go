@@ -4,6 +4,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/janosmiko/lfk/internal/model"
@@ -130,4 +131,35 @@ func drainMultiLogLines(t *testing.T, m Model, cmd tea.Cmd, n int) Model {
 	}
 	require.Len(t, seen, n, "expected a line from each of the %d streams", n)
 	return m
+}
+
+func TestPumpLinesTruncatesOverlongLine(t *testing.T) {
+	ch := make(chan string, 4)
+	pumpLines(t.Context(), strings.NewReader(strings.Repeat("x", 2<<20)+"\nnext\nlast"), ch)
+	close(ch)
+	var got []string
+	for l := range ch {
+		got = append(got, l)
+	}
+	require.Len(t, got, 3, "a long line must not stop the stream")
+	assert.Len(t, got[0], 1<<20)
+	assert.Equal(t, []string{"next", "last"}, got[1:])
+}
+
+func TestPumpLinesEmitsUnterminatedLineAtBufferMultiple(t *testing.T) {
+	ch := make(chan string, 2)
+	pumpLines(t.Context(), strings.NewReader(strings.Repeat("x", 256*1024)), ch)
+	close(ch)
+	got := <-ch
+	assert.Len(t, got, 256*1024, "the last line must not be dropped at EOF")
+}
+
+func TestPumpLinesTruncatesOnRuneBoundary(t *testing.T) {
+	ch := make(chan string, 2)
+	line := strings.Repeat("x", maxLogLineBytes-1) + "é" + "tail"
+	pumpLines(t.Context(), strings.NewReader(line), ch)
+	close(ch)
+	got := <-ch
+	assert.True(t, utf8.ValidString(got), "a cut inside a rune must back up to its start")
+	assert.Len(t, got, maxLogLineBytes-1)
 }
