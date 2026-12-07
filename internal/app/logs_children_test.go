@@ -409,7 +409,7 @@ func TestWatchTickPollsChildLogsOfEveryTab(t *testing.T) {
 	fg, bg := make(chan time.Time, 1), make(chan time.Time, 1)
 	m := Model{watchMode: true, watchTickGen: 1, watchInterval: time.Second}
 	m.logView.childPoll = fg
-	m.tabs = []TabState{{}, {logChildPoll: bg}}
+	m.tabs = []TabState{{}, {logChildPoll: bg, watchMode: true}}
 
 	for range 2 {
 		ret, _ := m.updateWatchTick(watchTickMsg{gen: 1})
@@ -423,6 +423,19 @@ func TestWatchTickPollsChildLogsOfEveryTab(t *testing.T) {
 	m.watchMode = false
 	m.updateWatchTick(watchTickMsg{gen: 1})
 	assert.Empty(t, fg, "watch off stops polling")
+}
+
+func TestWatchTickPollsOnlyWatchingTabs(t *testing.T) {
+	fg, watching, idle := make(chan time.Time, 1), make(chan time.Time, 1), make(chan time.Time, 1)
+	m := Model{watchTickGen: 1, watchInterval: time.Second}
+	m.logView.childPoll = fg
+	m.tabs = []TabState{{logChildPoll: fg}, {logChildPoll: watching, watchMode: true}, {logChildPoll: idle}}
+
+	m.updateWatchTick(watchTickMsg{gen: 1})
+
+	assert.Empty(t, fg, "the tab on screen has watch off")
+	assert.Len(t, watching, 1, "a background tab with watch on polls")
+	assert.Empty(t, idle, "a background tab with watch off does not poll")
 }
 
 func TestChildLogsBackgroundNoticeSkipsStatusBar(t *testing.T) {

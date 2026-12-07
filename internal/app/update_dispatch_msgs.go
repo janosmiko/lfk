@@ -132,6 +132,7 @@ func (m Model) updateWatchTick(msg watchTickMsg) (tea.Model, tea.Cmd) {
 	}
 	if !m.watchMode {
 		if m.otherTabWatching() {
+			m.pollChildLogs()
 			return m, scheduleWatchTick(m.activeWatchInterval(), m.watchTickGen)
 		}
 		return m, nil

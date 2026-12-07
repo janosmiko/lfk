@@ -339,9 +339,10 @@ func (s *childLogSupervisor) onExit(ctx context.Context, e childStreamExit) {
 	}
 	delete(s.active, k)
 	e.stream.cancel()
-	// Without a delivered line the next attempt repeats the original request.
-	if e.lastPod != "" {
-		s.since[k] = lineTimestamp(e.lastPod, time.Now())
+	// Without a readable delivered timestamp the next attempt repeats the
+	// previous request: a duplicate line beats a skipped one.
+	if ts, ok := lineTimestamp(e.lastPod); ok {
+		s.since[k] = ts
 	}
 	// Only failures in a row count toward giving up.
 	if e.err == nil || e.lastPod != "" {
@@ -357,17 +358,14 @@ func (s *childLogSupervisor) onExit(ctx context.Context, e childStreamExit) {
 }
 
 // lineTimestamp reads the --timestamps value after the "[pod/name/c] " prefix.
-func lineTimestamp(line string, fallback time.Time) time.Time {
+func lineTimestamp(line string) (time.Time, bool) {
 	_, rest, ok := strings.Cut(line, "] ")
 	if !ok {
-		return fallback
+		return time.Time{}, false
 	}
 	ts, _, _ := strings.Cut(rest, " ")
 	t, err := time.Parse(time.RFC3339Nano, ts)
-	if err != nil {
-		return fallback
-	}
-	return t
+	return t, err == nil
 }
 
 func (s *childLogSupervisor) giveUp(p childPod) {

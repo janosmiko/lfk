@@ -117,9 +117,13 @@ func (m Model) pollChildLogs() {
 		default:
 		}
 	}
-	wake(m.logView.childPoll)
-	for _, t := range m.tabs {
-		wake(t.logChildPoll)
+	if m.watchMode {
+		wake(m.logView.childPoll)
+	}
+	for i, t := range m.tabs {
+		if i != m.activeTab && t.watchMode {
+			wake(t.logChildPoll)
+		}
 	}
 }
 

@@ -393,6 +393,22 @@ exit 1`, nil)
 	assert.Contains(t, h.calls()[1], "--since-time=2024-05-01T10:00:00Z")
 }
 
+func TestChildLogSupervisorKeepsCheckpointOnCutTimestamp(t *testing.T) {
+	list := &stubChildList{}
+	list.set([]childPod{pod("default", "cut", "Running")}, nil)
+	h := startHarness(t, list, `printf "[pod/$p/c] 2024-05-01T10:0"
+exit 1`, nil)
+
+	eventually(t, func() bool {
+		select {
+		case h.ticks <- time.Now():
+		case <-time.After(10 * time.Millisecond):
+		}
+		return h.callsFor("cut") >= 2
+	}, "stream restarts")
+	assert.NotContains(t, h.calls()[1], "--since-time=", "a cut timestamp does not move the checkpoint")
+}
+
 func TestChildLogSupervisorRetriesPodThatRestarted(t *testing.T) {
 	list := &stubChildList{}
 	bad := pod("default", "bad", "Running")
