@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.25](https://github.com/janosmiko/lfk/compare/v0.19.24...v0.19.25) (2026-12-14)
+
+
+### Bug Fixes
+
+* **deps:** bump Go toolchain to 1.27.5 and x/net to v0.64.0 ([#975](https://github.com/janosmiko/lfk/issues/975)) ([1821a6d](https://github.com/janosmiko/lfk/commit/1821a6d227e23f8afbbfef15ecfe55bdf6f66b8e))
+
 ## [0.19.24](https://github.com/janosmiko/lfk/compare/v0.19.23...v0.19.24) (2026-12-07)
 
 
