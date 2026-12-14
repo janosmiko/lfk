@@ -1,0 +1,48 @@
+# A Dependabot Go bump changes go.sum, so the required verify-vendor-hash
+# check fails until flake.nix gets the new vendorHash.
+name: Dependabot vendorHash
+
+on:
+  pull_request:
+    paths:
+      - go.mod
+      - go.sum
+
+concurrency:
+  group: dependabot-vendor-hash-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  refresh:
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.ref }}
+          # Dependabot runs read only Dependabot secrets. A push with GITHUB_TOKEN
+          # does not start CI again, so the required checks would never rerun.
+          token: ${{ secrets.DEPENDABOT_PUSH_TOKEN }}
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      - name: Refresh vendorHash
+        run: make refresh-vendor-hash
+
+      - name: Push updated flake.nix
+        run: |
+          if git diff --quiet flake.nix; then
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore(nix): refresh vendorHash" flake.nix
+          git push
