@@ -17,8 +17,8 @@ To cut a release manually (skipping `release-please`): `make release VERSION=X.Y
 
 | Channel | Account / Repo | Setup |
 |---|---|---|
-| Homebrew | `janosmiko/homebrew-tap` | Existing. PAT in `RELEASE_TAP_TOKEN`. |
-| Scoop | `janosmiko/scoop-bucket` | Empty repo with README + LICENSE. Same PAT. |
+| Homebrew | `janosmiko/homebrew-tap` | Existing. `janosmiko-tap-publisher` App installed. |
+| Scoop | `janosmiko/scoop-bucket` | Empty repo with README + LICENSE. Same App. |
 | Winget | Fork of `microsoft/winget-pkgs` at `janosmiko/winget-pkgs` | PAT in `WINGET_TOKEN` with `contents:write` on the fork. |
 | AUR | aur.archlinux.org account `janosmiko` | SSH public key uploaded. `lfk-bin` reserved. Private key in `AUR_SSH_PRIVATE_KEY` (multi-line PEM). |
 | Chocolatey | chocolatey.org publisher `janosmiko` | API key in `CHOCOLATEY_API_KEY`. `lfk` package id reserved. |
@@ -30,9 +30,9 @@ To cut a release manually (skipping `release-please`): `make release VERSION=X.Y
 | Secret | Used by | Rotation |
 |---|---|---|
 | `GITHUB_TOKEN` | release publish | auto, never rotate manually |
-| `RELEASE_PLEASE_TOKEN` | release-please CI | rotate annually |
+| `CI_BOT_CLIENT_ID` / `CI_BOT_PRIVATE_KEY` | release-please, vendorHash bot | rotate annually, also in Dependabot secrets |
 | `DOCKERHUB_USERNAME` / `DOCKERHUB_TOKEN` | Docker push | rotate annually |
-| `RELEASE_TAP_TOKEN` | Homebrew + Scoop | rotate annually |
+| `TAP_CLIENT_ID` / `TAP_PRIVATE_KEY` | Homebrew + Scoop | rotate annually |
 | `WINGET_TOKEN` | Winget upstream PR | rotate annually |
 | `AUR_SSH_PRIVATE_KEY` | AUR push | rotate when key compromised |
 | `CHOCOLATEY_API_KEY` | choco push | rotate when key compromised |
