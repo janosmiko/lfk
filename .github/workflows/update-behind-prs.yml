@@ -1,0 +1,63 @@
+# main needs up-to-date branches, and a user-owned repo cannot use a merge queue.
+# Without this, an auto-merge PR that falls behind main waits forever.
+name: Update behind PRs
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-behind-prs
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      # A push with GITHUB_TOKEN does not start CI on the PR.
+      - name: Create ci-bot token
+        id: ci-bot
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.CI_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.CI_BOT_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Update the oldest behind PR
+        env:
+          GH_TOKEN: ${{ steps.ci-bot.outputs.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh pr list -R "$REPO" --state open --limit 100 \
+            --json number,headRefOid,author,autoMergeRequest,isCrossRepository,statusCheckRollup \
+            --jq 'map(select(.autoMergeRequest != null and (.isCrossRepository | not)))
+                  | sort_by(.number) | .[]
+                  | [.number, .headRefOid, .author.login,
+                     ([.statusCheckRollup[]? | (.conclusion // .state)]
+                      | any(. == "FAILURE" or . == "ERROR" or . == "TIMED_OUT"))]
+                  | @tsv' |
+          while IFS=$'\t' read -r pr sha author failed; do
+            if [ "$failed" = true ]; then
+              echo "#$pr has failed checks, skipped"
+              continue
+            fi
+            behind=$(gh api "repos/$REPO/compare/main...$sha" --jq .behind_by)
+            if [ "$behind" -eq 0 ]; then
+              echo "#$pr is up to date and waits for CI"
+              exit 0
+            fi
+            # A rebase keeps Dependabot as the author, so Dependabot keeps managing the PR.
+            if [ "$author" = "app/dependabot" ]; then
+              gh pr update-branch "$pr" -R "$REPO" --rebase
+            else
+              gh pr update-branch "$pr" -R "$REPO"
+            fi
+            echo "#$pr updated, $behind commits behind main"
+            exit 0
+          done
