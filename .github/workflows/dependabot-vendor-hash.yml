@@ -20,13 +20,21 @@ jobs:
     if: github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
+      # A push with GITHUB_TOKEN does not start CI again, so the required checks
+      # would never rerun. Dependabot runs read the CI_BOT_* Dependabot secrets.
+      - name: Create ci-bot token
+        id: ci-bot
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.CI_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.CI_BOT_PRIVATE_KEY }}
+          permission-contents: write
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.ref }}
-          # Dependabot runs read only Dependabot secrets. A push with GITHUB_TOKEN
-          # does not start CI again, so the required checks would never rerun.
-          token: ${{ secrets.DEPENDABOT_PUSH_TOKEN }}
+          token: ${{ steps.ci-bot.outputs.token }}
 
       - name: Install Nix
         uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0

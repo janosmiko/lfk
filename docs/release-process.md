@@ -30,7 +30,7 @@ To cut a release manually (skipping `release-please`): `make release VERSION=X.Y
 | Secret | Used by | Rotation |
 |---|---|---|
 | `GITHUB_TOKEN` | release publish | auto, never rotate manually |
-| `RELEASE_PLEASE_TOKEN` | release-please CI | rotate annually |
+| `CI_BOT_CLIENT_ID` / `CI_BOT_PRIVATE_KEY` | release-please, Dependabot vendorHash (also Dependabot secrets) | rotate key annually |
 | `DOCKERHUB_USERNAME` / `DOCKERHUB_TOKEN` | Docker push | rotate annually |
 | `RELEASE_TAP_TOKEN` | Homebrew + Scoop | rotate annually |
 | `WINGET_TOKEN` | Winget upstream PR | rotate annually |
