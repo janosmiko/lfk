@@ -311,11 +311,9 @@ func applyDataAccessConfig(cfg configFile) {
 	}
 }
 
-// applyLogViewerConfig wires every log-viewer setting (tail sizes, ANSI
-// rendering, and the preview / prefixes / timestamps startup defaults) into
-// its runtime global. The deprecated flat keys (log_tail_lines,
-// log_tail_lines_short, log_render_ansi) are applied first so the canonical
-// log_viewer group, applied second, wins when a config sets both.
+// applyLogViewerConfig wires every log_viewer setting into its runtime global.
+// The deprecated flat keys (log_tail_lines, log_tail_lines_short,
+// log_render_ansi) go first, so the log_viewer group wins when both are set.
 func applyLogViewerConfig(cfg configFile) {
 	// Deprecated flat aliases first.
 	applyTailLines(cfg.LogTailLines, &ConfigLogTailLines)
@@ -336,6 +334,7 @@ func applyLogViewerConfig(cfg configFile) {
 	applyBoolPtr(lv.PreviewLive, &ConfigLogPreviewLive)
 	applyBoolPtr(lv.Wrap, &ConfigLogWrap)
 	applyLogMaxLines(lv.MaxLines)
+	applyTailLines(lv.MaxStreams, &ConfigLogMaxStreams)
 }
 
 // applyLogMaxLines clamps a log_viewer.max_lines override into

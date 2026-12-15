@@ -253,9 +253,9 @@ func workloadLogArgs(ctx context.Context, kubectlPath, kubeconfigPaths, ns, kind
 		switch {
 		case err != nil:
 			logger.Warn("Counting workload log streams failed", "selector", selector, "error", err)
-		case n > maxWorkloadLogStreams:
-			return nil, fmt.Errorf("%s/%s has %d log streams (pods x containers), over the limit of %d: open a single pod's logs instead",
-				strings.ToLower(kind), name, n, maxWorkloadLogStreams)
+		case n > ui.ConfigLogMaxStreams:
+			return nil, fmt.Errorf("%s/%s has %d log streams (pods x containers), over the limit of %d (log_viewer.max_streams): open a single pod's logs instead",
+				strings.ToLower(kind), name, n, ui.ConfigLogMaxStreams)
 		default:
 			maxRequests = max(maxRequests, n)
 		}
@@ -263,12 +263,9 @@ func workloadLogArgs(ctx context.Context, kubectlPath, kubeconfigPaths, ns, kind
 	return workloadLogBaseArgs(kind, name, selector, ns, kctx, maxRequests), nil
 }
 
-const (
-	minWorkloadLogStreams = 20
-	// maxWorkloadLogStreams caps concurrent follows so a large DaemonSet does
-	// not open hundreds of streams through the API server.
-	maxWorkloadLogStreams = 100
-)
+// minWorkloadLogStreams is the --max-log-requests value used before this
+// count existed, kept as the floor so small workloads see no change.
+const minWorkloadLogStreams = 20
 
 // countLogStreams returns how many log streams `kubectl logs --all-containers`
 // opens for selector: one per init, regular, and ephemeral container.

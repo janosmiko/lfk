@@ -15,3 +15,8 @@ const (
 // long-running follow does not grow memory without bound. Set via the
 // `log_viewer.max_lines:` config key.
 var ConfigLogMaxLines = LogMaxLinesDefault
+
+// ConfigLogMaxStreams caps how many log streams (pods x containers) one
+// workload follow may open, so a large DaemonSet does not open hundreds of
+// streams through the API server. Set via `log_viewer.max_streams:`.
+var ConfigLogMaxStreams = 100

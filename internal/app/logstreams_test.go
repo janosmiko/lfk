@@ -7,6 +7,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/janosmiko/lfk/internal/ui"
 )
 
 // fakeWorkloadKubectl answers the selector lookup for deployment/web and
@@ -41,10 +43,10 @@ func TestWorkloadLogArgs_SmallWorkloadKeepsDefaultLimit(t *testing.T) {
 }
 
 func TestWorkloadLogArgs_OverCeilingIsAClearError(t *testing.T) {
-	fakeWorkloadKubectl(t, maxWorkloadLogStreams+1)
+	fakeWorkloadKubectl(t, ui.ConfigLogMaxStreams+1)
 	_, err := workloadLogArgs(t.Context(), "kubectl", "", "ns", "Deployment", "web", "kctx", true)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), fmt.Sprint(maxWorkloadLogStreams))
+	assert.Contains(t, err.Error(), fmt.Sprint(ui.ConfigLogMaxStreams))
 }
 
 // A failed count must not block the stream: kubectl still gets its say.
@@ -64,4 +66,14 @@ func TestWorkloadLogArgs_NoFollowSkipsCount(t *testing.T) {
 	log, err := os.ReadFile(calls)
 	require.NoError(t, err)
 	assert.NotContains(t, string(log), "get pods")
+}
+
+func TestWorkloadLogArgs_CeilingComesFromConfig(t *testing.T) {
+	orig := ui.ConfigLogMaxStreams
+	t.Cleanup(func() { ui.ConfigLogMaxStreams = orig })
+	ui.ConfigLogMaxStreams = 10
+	fakeWorkloadKubectl(t, 15)
+	_, err := workloadLogArgs(t.Context(), "kubectl", "", "ns", "Deployment", "web", "kctx", true)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "limit of 10")
 }
