@@ -104,6 +104,7 @@ abbreviations:
 keybindings:
   refresh: ctrl+f5
   which_key_leader: ctrl+k
+  pane_resize_mode: ctrl+alt+w
 resource_columns:
   Pod: [IP, Node]
 children:
@@ -227,6 +228,7 @@ func TestLoadConfig_AllSettingsWired(t *testing.T) {
 	assert.Equal(t, "deploy", ConfigStartupResource, "startup_resource")
 	assert.Equal(t, "ctrl+f5", ActiveKeybindings.Refresh, "keybindings")
 	assert.Equal(t, "ctrl+k", ActiveKeybindings.WhichKeyLeader, "keybindings.which_key_leader")
+	assert.Equal(t, "ctrl+alt+w", ActiveKeybindings.PaneResizeMode, "keybindings.pane_resize_mode")
 	assert.Equal(t, "pod", SearchAbbreviations["zz"], "abbreviations")
 
 	// Scalar settings (applyConfigOptions).

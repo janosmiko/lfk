@@ -365,6 +365,7 @@ Inside the namespace selector:
 | `P` | Details summary or YAML preview |
 | `M` | Resource relationship map |
 | `F` | Cycle layout: hide sidebar, fullscreen, restore |
+| `Ctrl+W` | Resize panes: `h`/`l` and `H`/`L`, `=` reset, `Esc` done |
 | `I` / `O` | API Explorer / Object Explorer |
 | `Ctrl+K` | Schema side pane for the field under the cursor |
 | `U` | RBAC permissions browser (can-i) |

@@ -704,6 +704,7 @@ func wkLevelScopingCases() []wkLevelScopingCase {
 		{"Error log", "", "", allLevels},
 		{"Finalizer search", "", "", allLevels},
 		{"Cycle layout", "", "", allLevels},
+		{"Resize panes", "", "", allLevels},
 		{"Pin/unpin type", "", "apps/v1/deployments", []model.Level{model.LevelResourceTypes}},
 		{"Show rare/hidden types", "", "", allLevels},
 		{"Local cluster manager", "", "", []model.Level{model.LevelClusters}},

@@ -77,6 +77,7 @@ chords, which all start with `g`; re-point the ones you use at the new prefix.
 | `P` | Toggle between details summary and YAML preview |
 | `L` | Toggle live-log preview pane for selected pod, container, or workload (streaming tail in right pane; deeper levels only) |
 | `F` | Cycle layout: hide sidebar -> fullscreen -> restore (dashboards toggle fullscreen) |
+| `Ctrl+W` | Resize panes: `h`/`l` sidebar border, `H`/`L` preview border, count prefix (`5l`), `=` reset, `Esc` done. Saved on exit |
 | `M` | Toggle resource relationship map view |
 | `,` | Column visibility toggle (show / hide and reorder columns — see [Column Toggle Overlay](#column-toggle-overlay) below). Cluster dashboard: [pinned summaries order](#pinned-summaries-order-overlay) |
 | `p` | Pin / unpin resource type (at resource types level) |
@@ -1173,6 +1174,7 @@ or `Esc` to cancel.
 | Click right pane | Drill into the selected item |
 | Click table header | Sort by that column; click again toggles direction |
 | Drag column border | Resize the panes, remembered across restarts. Double-click a border to reset it. With `pane_widths_per_level`, each level keeps its own |
+| `Ctrl+W` | Keyboard pane resize mode, same result as dragging a border (`pane_resize_mode`) |
 | Right-click middle pane | Move cursor to clicked row and open action menu |
 | Right-click right pane | Open action menu for the currently selected item |
 | Right-click left pane | No-op |
@@ -1435,6 +1437,7 @@ keybindings:
   toggle_preview: "P"    # Toggle YAML preview
   resource_map: "M"      # Resource map
   fullscreen: "F"        # Cycle layout: hide sidebar / fullscreen / restore
+  pane_resize_mode: "ctrl+w"  # Resize panes from the keyboard
   watch_mode: "w"        # Watch mode
   command_bar: ":"        # Command bar
   theme_selector: "T"    # Theme selector

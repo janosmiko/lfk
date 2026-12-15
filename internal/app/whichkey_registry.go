@@ -456,6 +456,11 @@ func wkFullscreenAvailable(c *wkCtx) bool {
 	return !onDashboard || !c.unionSentinel
 }
 
+// wkPaneResizeAvailable mirrors the fullscreen gate of handlePaneResizeEntry.
+func wkPaneResizeAvailable(c *wkCtx) bool {
+	return !c.m.fullscreenMiddle && !c.m.fullscreenDashboard
+}
+
 // wkDiffAvailable mirrors handleExplorerActionKeyDiff (update_keys_actions.go):
 // available from LevelResources down, and only when exactly two rows are
 // selected — one or three-plus still "handles" the key but only to show a
@@ -632,6 +637,7 @@ var whichKeyExplorerActionList = []whichKeyAction{
 	{Key: func(kb ui.Keybindings) string { return kb.ErrorLog }, Label: "Error log", Group: wkViews},
 	{Key: func(kb ui.Keybindings) string { return kb.FinalizerSearch }, Label: "Finalizer search", Group: wkViews},
 	{Key: func(kb ui.Keybindings) string { return kb.Fullscreen }, Label: "Cycle layout", Group: wkViews, Avail: wkFullscreenAvailable},
+	{Key: func(kb ui.Keybindings) string { return kb.PaneResizeMode }, Label: "Resize panes", Group: wkViews, Avail: wkPaneResizeAvailable},
 	{Key: func(kb ui.Keybindings) string { return kb.PinGroup }, Label: "Pin/unpin type", Group: wkViews, Avail: wkPinGroupAvailable},
 	{Key: func(kb ui.Keybindings) string { return kb.ToggleRare }, Label: "Show rare/hidden types", Group: wkViews},
 	{Key: func(kb ui.Keybindings) string { return kb.LocalClusterManager }, Label: "Local cluster manager", Group: wkViews, Avail: wkAtLevel(model.LevelClusters)},

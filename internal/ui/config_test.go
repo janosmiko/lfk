@@ -33,6 +33,7 @@ func TestDefaultKeybindings_CriticalDefaults(t *testing.T) {
 	assert.Equal(t, "[", kb.PrevTab)
 	assert.Equal(t, "}", kb.MoveTabRight)
 	assert.Equal(t, "{", kb.MoveTabLeft)
+	assert.Equal(t, "ctrl+w", kb.PaneResizeMode)
 }
 
 func TestMergeKeybindings_OverridesNonEmpty(t *testing.T) {
