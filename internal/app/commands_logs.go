@@ -133,37 +133,17 @@ func (m *Model) startLogStream() tea.Cmd {
 		if logPrevious {
 			followFlag = "--previous"
 		}
-		switch kind {
-		case "CronJob":
-			selector, err := resolveCronJobPodSelector(kubectlPath, kubeconfigPaths, ns, name, m.kubectlContext(kctx))
-			if err != nil {
+		switch {
+		case isWorkloadLogKind(kind):
+			var err error
+			if args, err = workloadLogArgs(kubectlPath, kubeconfigPaths, ns, kind, name, m.kubectlContext(kctx)); err != nil {
 				select {
 				case ch <- cronJobSentinelLine(name, err):
 				case <-ctx.Done():
 				}
 				return
 			}
-			args = []string{
-				"logs", "-l", selector, "--all-containers=true", "--prefix", followFlag,
-				"--max-log-requests=20", "--ignore-errors", "-n", ns, "--context", m.kubectlContext(kctx),
-			}
-		case "Deployment", "StatefulSet", "DaemonSet", "Job", "Service":
-			// Try to get the pod selector via kubectl so we can follow ALL pods.
-			// kubectl logs deployment/<name> only follows a single pod.
-			selector := kubectlGetPodSelector(kubectlPath, kubeconfigPaths, ns, kind, name, m.kubectlContext(kctx))
-			if selector != "" {
-				args = []string{
-					"logs", "-l", selector, "--all-containers=true", "--prefix", followFlag,
-					"--max-log-requests=20", "--ignore-errors", "-n", ns, "--context", m.kubectlContext(kctx),
-				}
-			} else {
-				// Fallback: use resource reference (follows only one pod).
-				resourceRef := strings.ToLower(kind) + "/" + name
-				args = []string{
-					"logs", resourceRef, "--all-containers=true", "--prefix", followFlag,
-					"--max-log-requests=20", "--ignore-errors", "-n", ns, "--context", m.kubectlContext(kctx),
-				}
-			}
+			args = append(args, followFlag)
 		default:
 			args = []string{"logs", followFlag, name, "-n", ns, "--context", m.kubectlContext(kctx)}
 			if containerName != "" {
@@ -241,6 +221,31 @@ func (m *Model) startLogStream() tea.Cmd {
 	}()
 
 	return m.waitForLogLine()
+}
+
+// isWorkloadLogKind reports whether kind streams logs through its pod selector.
+func isWorkloadLogKind(kind string) bool {
+	switch kind {
+	case "Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob", "Service":
+		return true
+	}
+	return false
+}
+
+// workloadLogArgs runs kubectl to resolve the pod selector, so call it off the
+// UI goroutine. Only the CronJob lookup returns an error.
+func workloadLogArgs(kubectlPath, kubeconfigPaths, ns, kind, name, kctx string) ([]string, error) {
+	var selector string
+	if kind == "CronJob" {
+		s, err := resolveCronJobPodSelector(kubectlPath, kubeconfigPaths, ns, name, kctx)
+		if err != nil {
+			return nil, err
+		}
+		selector = s
+	} else {
+		selector = kubectlGetPodSelector(kubectlPath, kubeconfigPaths, ns, kind, name, kctx)
+	}
+	return workloadLogBaseArgs(kind, name, selector, ns, kctx), nil
 }
 
 // kubectlGetPodSelector runs kubectl to extract the pod selector labels for a

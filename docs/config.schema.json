@@ -886,7 +886,7 @@
         },
         "preview_live": {
           "type": "boolean",
-          "description": "Startup default for the right-pane live-log preview toggle (runtime toggle: L). When true the explorer opens with live logs streaming in the right pane for the selected pod.",
+          "description": "Startup default for the right-pane live-log preview toggle (runtime toggle: L). When true the explorer opens with live logs streaming in the right pane for the selected pod or workload.",
           "default": false
         },
         "max_lines": {

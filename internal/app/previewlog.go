@@ -17,6 +17,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/janosmiko/lfk/internal/k8s"
 	"github.com/janosmiko/lfk/internal/logger"
+	"github.com/janosmiko/lfk/internal/model"
 	"github.com/janosmiko/lfk/internal/ui"
 )
 
@@ -63,6 +64,10 @@ type previewLogState struct {
 	readerInFlight       *atomic.Bool // single-reader guard across model copies
 	err                  string
 	autoReconnectAttempt int // consecutive done-reconnect attempts. Reset to 0 on a line
+	// workload marks a multi-pod stream. Only "[pod/" lines reset
+	// autoReconnectAttempt there, because a workload with no pods prints a
+	// kubectl notice and exits, and that notice must not count as healthy.
+	workload bool
 	// fromBottom is the scroll offset for the preview pane.
 	// 0 = auto-follow (show newest). N = show N rows up from the bottom.
 	// K scrolls back (fromBottom++), J scrolls forward (fromBottom--).
@@ -158,6 +163,7 @@ func (m Model) startPreviewLogStream(ref podRef, reconnect bool) (Model, tea.Cmd
 	// Book-keep the new pod key immediately so the test can assert it without
 	// needing kubectl to be present.
 	m.previewLog.podKey = ref.key()
+	m.previewLog.workload = ref.kind != ""
 
 	kubectlPath, err := k8s.KubectlPath()
 	if err != nil {
@@ -179,13 +185,16 @@ func (m Model) startPreviewLogStream(ref podRef, reconnect bool) (Model, tea.Cmd
 
 	// Set history state for fresh starts only. On reconnect the existing state
 	// is preserved (the user may already have scrolled back into loaded history).
+	// The history merge expects one pod's lines in order, so a workload stream,
+	// which interleaves its pods, gets no lazy history.
 	if !reconnect {
-		m.previewLog.hasMoreHistory = true
+		m.previewLog.hasMoreHistory = ref.kind == ""
 		m.previewLog.loadingHistory = false
 		m.previewLog.historyTail = initialTail
 	}
 
-	args := kubectlPodLogArgs(ref.name, ref.namespace, m.kubectlContext(ref.context), true, tail, ref.container)
+	kctx := m.kubectlContext(ref.context)
+	args := kubectlPodLogArgs(ref.name, ref.namespace, kctx, true, tail, ref.container)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	m.previewLog.cancel = cancel
@@ -193,8 +202,20 @@ func (m Model) startPreviewLogStream(ref podRef, reconnect bool) (Model, tea.Cmd
 	ch := make(chan string, 64)
 	m.previewLog.ch = ch
 
-	go func() {
+	go func(args []string) {
 		defer close(ch)
+
+		if ref.kind != "" {
+			var err error
+			if args, err = workloadLogArgs(kubectlPath, kubeconfigPaths, ref.namespace, ref.kind, ref.name, kctx); err != nil {
+				select {
+				case ch <- fmt.Sprintf("[error] %v", err):
+				case <-ctx.Done():
+				}
+				return
+			}
+			args = append(args, "-f", fmt.Sprintf("--tail=%d", tail), "--timestamps")
+		}
 
 		cmd := exec.CommandContext(ctx, kubectlPath, k8s.DemoKubectlArgs(args)...)
 		cmd.Env = append(os.Environ(), "KUBECONFIG="+kubeconfigPaths)
@@ -226,7 +247,7 @@ func (m Model) startPreviewLogStream(ref podRef, reconnect bool) (Model, tea.Cmd
 				return
 			}
 		}
-	}()
+	}(args)
 
 	return m, m.waitForPreviewLogLine()
 }
@@ -297,7 +318,7 @@ func (m Model) updatePreviewLogLine(msg previewLogLineMsg) (tea.Model, tea.Cmd) 
 	}
 
 	// A line arrived — reset the reconnect backoff counter.
-	if m.previewLog.autoReconnectAttempt > 0 {
+	if m.previewLog.autoReconnectAttempt > 0 && (!m.previewLog.workload || strings.HasPrefix(msg.line, "[pod/")) {
 		m.previewLog.autoReconnectAttempt = 0
 	}
 	// Keep a scrolled-back view anchored to the content the user is reading.
@@ -415,6 +436,9 @@ func (m Model) previewLogPodLabel() string {
 		return ""
 	}
 	label := ref.namespace + "/" + ref.name
+	if ref.kind != "" {
+		label = ref.namespace + "/" + strings.ToLower(ref.kind) + "/" + ref.name
+	}
 	if ref.container != "" {
 		label += "/" + ref.container
 	}
@@ -423,15 +447,20 @@ func (m Model) previewLogPodLabel() string {
 
 // podRef identifies a single pod — or one container of it — for the live-log
 // preview stream. An empty container means "all containers" (the whole-pod
-// stream).
-type podRef struct{ context, namespace, name, container string }
+// stream). A non-empty kind names a workload whose pods all stream instead.
+type podRef struct{ context, namespace, name, container, kind string }
 
 // key returns the cache/dedup key for this ref ("ctx/ns/name", with a
 // "/container" suffix for single-container streams so a container switch is
 // seen as a stream change). Kubernetes name validation forbids "/" in
 // namespace, pod, and container names, so the separator is unambiguous.
 func (r podRef) key() string {
-	k := r.context + "/" + r.namespace + "/" + r.name
+	name := r.name
+	if r.kind != "" {
+		// Names cannot contain ":", so a workload never collides with a pod.
+		name = r.kind + ":" + name
+	}
+	k := r.context + "/" + r.namespace + "/" + name
 	if r.container != "" {
 		k += "/" + r.container
 	}
@@ -579,16 +608,24 @@ func (m Model) previewLogViewportHeight() int {
 // non-pod resources.
 func (m Model) selectedPodForLogPreview() (podRef, bool) {
 	sel := m.selectedMiddleItem()
-	if sel == nil {
+	// Sidebar type rows also carry a Kind, so only object levels can resolve.
+	if sel == nil || m.nav.Level < model.LevelResources {
 		return podRef{}, false
 	}
-	name, container := sel.Name, ""
-	if sel.Kind == "Container" {
+	kind := sel.Kind
+	if kind == "" {
+		kind = m.selectedResourceKind()
+	}
+	name, container, workload := sel.Name, "", ""
+	switch {
+	case kind == "Container":
 		if m.nav.OwnedName == "" {
 			return podRef{}, false
 		}
 		name, container = m.nav.OwnedName, sel.Name
-	} else if sel.Kind != "Pod" {
+	case isWorkloadLogKind(kind):
+		workload = kind
+	case kind != "Pod":
 		return podRef{}, false
 	}
 	// Mirror the namespace resolution from buildActionCtx.
@@ -604,6 +641,7 @@ func (m Model) selectedPodForLogPreview() (podRef, bool) {
 		namespace: ns,
 		name:      name,
 		container: container,
+		kind:      workload,
 	}, true
 }
 

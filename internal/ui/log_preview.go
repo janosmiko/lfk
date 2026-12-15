@@ -107,7 +107,7 @@ func PreviewLogPhysicalCount(lines []string, width int) int {
 
 // RenderLogPreview renders the right-pane live-log tail for the selected pod.
 //
-// When podLabel is empty the pane shows a "Select a pod to see live logs"
+// When podLabel is empty the pane shows a "Select a pod or workload for live logs"
 // placeholder and ignores lines/errMsg. When errMsg is non-empty the error is
 // shown beneath the header. Otherwise the body pipeline formats each raw line
 // (prefix stripped, timestamp relativised), wraps, and windows the result
@@ -128,7 +128,7 @@ func RenderLogPreview(lines []string, errMsg string, width, height int, podLabel
 	// Placeholder when no pod is selected.
 	if podLabel == "" {
 		return renderLogPreviewRows([]string{
-			DimStyle.Render("Select a pod to see live logs"),
+			DimStyle.Render("Select a pod or workload for live logs"),
 		}, width, height)
 	}
 

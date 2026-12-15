@@ -422,7 +422,7 @@ type LogViewerConfig struct {
 	MaxLines *int `json:"max_lines" yaml:"max_lines"`
 	// PreviewLive: startup default for the right-pane live-log preview toggle
 	// (runtime toggle: L). When true the explorer opens with live logs streaming
-	// in the right pane for the selected pod. Default false.
+	// in the right pane for the selected pod or workload. Default false.
 	PreviewLive *bool `json:"preview_live" yaml:"preview_live"`
 	// Wrap: startup default for line wrapping (runtime toggle: >). Default false.
 	Wrap *bool `json:"wrap" yaml:"wrap"`

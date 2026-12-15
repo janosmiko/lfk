@@ -534,9 +534,9 @@ func TestSelectedPodForLogPreview(t *testing.T) {
 		assert.Equal(t, "pod-1", ref.name)
 		assert.Equal(t, "ns", ref.namespace)
 	})
-	t.Run("non-pod resource does not resolve", func(t *testing.T) {
+	t.Run("resource without logs does not resolve", func(t *testing.T) {
 		m := baseModelWithFakeClient()
-		m = withSelectedResource(t, m, "Service", "ns", "svc-1")
+		m = withSelectedResource(t, m, "ConfigMap", "ns", "cm-1")
 		_, ok := m.selectedPodForLogPreview()
 		assert.False(t, ok)
 	})

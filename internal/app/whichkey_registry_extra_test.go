@@ -680,15 +680,15 @@ func TestAvailableWhichKeyActions_TogglePreviewLogsContainerAndOffPaths(t *testi
 		t.Fatal("live log preview must be offered for a container once the owning pod name resolves")
 	}
 
-	dep := whichKeyTestModel()
-	dep.nav.ResourceType = model.ResourceTypeEntry{Kind: "Deployment"}
-	dep.setMiddleItems([]model.Item{{Name: "d1", Kind: "Deployment"}})
-	dep.setCursor(0)
-	if containsKey(whichKeyKeys(dep), ui.ActiveKeybindings.TogglePreviewLogs) {
-		t.Fatal("live log preview must be hidden for a Deployment when the preview is off")
+	cm := whichKeyTestModel()
+	cm.nav.ResourceType = model.ResourceTypeEntry{Kind: "ConfigMap"}
+	cm.setMiddleItems([]model.Item{{Name: "c1", Kind: "ConfigMap"}})
+	cm.setCursor(0)
+	if containsKey(whichKeyKeys(cm), ui.ActiveKeybindings.TogglePreviewLogs) {
+		t.Fatal("live log preview must be hidden for a ConfigMap when the preview is off")
 	}
-	dep.fullLogPreview = true
-	if !containsKey(whichKeyKeys(dep), ui.ActiveKeybindings.TogglePreviewLogs) {
+	cm.fullLogPreview = true
+	if !containsKey(whichKeyKeys(cm), ui.ActiveKeybindings.TogglePreviewLogs) {
 		t.Fatal("live log preview toggle-off must stay available for any kind once the preview is on")
 	}
 }

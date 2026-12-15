@@ -8,7 +8,21 @@ package app
 import (
 	"fmt"
 	"slices"
+	"strings"
 )
+
+// workloadLogBaseArgs builds the kubectl args, without follow or tail flags,
+// that stream every pod matched by selector. An empty selector falls back to
+// kind/name, which kubectl resolves to a single pod.
+func workloadLogBaseArgs(kind, name, selector, namespace, kctx string) []string {
+	target := []string{"-l", selector}
+	if selector == "" {
+		target = []string{strings.ToLower(kind) + "/" + name}
+	}
+	args := append([]string{"logs"}, target...)
+	return append(args, "--all-containers=true", "--prefix",
+		"--max-log-requests=20", "--ignore-errors", "-n", namespace, "--context", kctx)
+}
 
 // kubectlPodLogArgs builds the kubectl args to tail a single pod: all of its
 // containers when container is "", or just that container via -c. When follow

@@ -75,7 +75,7 @@ chords, which all start with `g`; re-point the ones you use at the new prefix.
 | `F1` | Toggle help screen |
 | `?` | Search keymaps — see [Keymaps Overlay](#keymaps-overlay) |
 | `P` | Toggle between details summary and YAML preview |
-| `L` | Toggle live-log preview pane for selected pod or container (streaming tail in right pane; deeper levels only) |
+| `L` | Toggle live-log preview pane for selected pod, container, or workload (streaming tail in right pane; deeper levels only) |
 | `F` | Cycle layout: hide sidebar -> fullscreen -> restore (dashboards toggle fullscreen) |
 | `M` | Toggle resource relationship map view |
 | `,` | Column visibility toggle (show / hide and reorder columns — see [Column Toggle Overlay](#column-toggle-overlay) below). Cluster dashboard: [pinned summaries order](#pinned-summaries-order-overlay) |
