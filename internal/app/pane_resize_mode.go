@@ -52,6 +52,7 @@ func (m Model) handlePaneResizeEntry(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, b
 	m.paneResize.mode = true
 	m.paneResize.count = ""
 	m.paneResize.modeMoved = [2]bool{}
+	m.paneResize.modeReset = false
 	m.paneResize.modeLevel = m.nav.Level
 	m.paneResize.modeStart = m.paneResize.pair(m.nav.Level)
 	return m, nil, true
@@ -72,6 +73,7 @@ func (m Model) handlePaneResizeKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case key == "=": // before the exit keys, so an entry key bound to "=" cannot hide it
 		m.paneResize.count = ""
 		m.paneResize.modeMoved = [2]bool{true, true}
+		m.paneResize.modeReset = true
 		m.paneResize = m.paneResize.withPair(m.nav.Level, [2]int{})
 		return m.recomposeThemedContent(), nil
 	}
@@ -130,21 +132,19 @@ func (m Model) exitPaneResizeMode() (Model, tea.Cmd) {
 			p[i] = s.modeStart[i]
 		}
 	}
+	// Equal columns at this width can differ at another, so a reset that ends on
+	// the default columns saves the default instead of keeping the old pin.
+	if p != s.modeStart && level == m.nav.Level {
+		cols := m.columnsFor(level, p)
+		switch {
+		case s.modeReset && cols == m.columnsFor(level, [2]int{}):
+			p = [2]int{}
+		case cols == m.columnsFor(level, s.modeStart):
+			p = s.modeStart
+		}
+	}
 	changed := p != s.modeStart
-	// A move that ends on the starting columns saves nothing. A reset always
-	// saves, because equal columns at this width can differ at another.
-	// Both splits are drawn at the current width: the terminal can resize mid-mode.
-	if changed && level == m.nav.Level && p != [2]int{} {
-		m.paneResize = s.withPair(level, s.modeStart)
-		l0, _, r0 := m.explorerColumnWidths()
-		m.paneResize = s.withPair(level, p)
-		l, _, r := m.explorerColumnWidths()
-		changed = l != l0 || r != r0
-	}
-	if !changed {
-		p = s.modeStart
-	}
-	s.mode, s.count, s.modeMoved, s.modeStart = false, "", [2]bool{}, [2]int{}
+	s.mode, s.count, s.modeMoved, s.modeStart, s.modeReset = false, "", [2]bool{}, [2]int{}, false
 	m.paneResize = s.withPair(level, p)
 	m = m.recomposeThemedContent()
 	if !changed {
@@ -155,4 +155,12 @@ func (m Model) exitPaneResizeMode() (Model, tea.Cmd) {
 		save = func() error { return persistPaneWidthsPrefs(level, p[0], p[1]) }
 	}
 	return m, m.reportPrefSaveErr(save())
+}
+
+// columnsFor returns the sidebar and preview widths that pair p draws at the
+// current terminal width.
+func (m Model) columnsFor(level model.Level, p [2]int) [2]int {
+	m.paneResize = m.paneResize.withPair(level, p)
+	l, _, r := m.explorerColumnWidths()
+	return [2]int{l, r}
 }

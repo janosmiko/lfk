@@ -52,6 +52,7 @@ type paneResizeState struct {
 	count     string
 	modeStart [2]int
 	modeMoved [2]bool
+	modeReset bool
 	// Level the mode started on: a pending bookmark can change the level mid-mode.
 	modeLevel model.Level
 }

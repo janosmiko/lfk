@@ -303,3 +303,21 @@ func TestPaneResizeModeTerminalResizeKeepsEdit(t *testing.T) {
 	_, err := os.Stat(path)
 	assert.NoError(t, err, "the edit must be saved")
 }
+
+// A pin that draws the default columns at this width differs at another, so
+// moving back after a reset must still save the default.
+func TestPaneResizeModeResetThenMoveBackSavesDefault(t *testing.T) {
+	path := isolateViewerPrefs(t)
+	m := basePush80Model()
+	m.width = 120
+	def := widthsOf(m)
+	m.paneResize.leftPermille = 115
+	require.Equal(t, def, widthsOf(m), "the pin draws the default columns at 120")
+
+	m = resizeKeys(t, m, "ctrl+w", "=", "l", "h", "esc")
+	assert.Equal(t, [2]int{}, m.paneResize.pair(m.nav.Level))
+	_, err := os.Stat(path)
+	require.NoError(t, err, "the reset must be saved")
+	s := readPrefsFile(t, path)
+	assert.True(t, s.ExplorerLeftPermille == nil || *s.ExplorerLeftPermille == 0)
+}
