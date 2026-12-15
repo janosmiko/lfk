@@ -51,9 +51,7 @@ type paneResizeState struct {
 	mode      bool
 	count     string
 	modeStart [2]int
-	// Left and right widths at entry, so a move that ends where it began saves nothing.
-	modeWidths [2]int
-	modeMoved  [2]bool
+	modeMoved [2]bool
 	// Level the mode started on: a pending bookmark can change the level mid-mode.
 	modeLevel model.Level
 }

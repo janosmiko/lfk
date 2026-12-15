@@ -54,8 +54,6 @@ func (m Model) handlePaneResizeEntry(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, b
 	m.paneResize.modeMoved = [2]bool{}
 	m.paneResize.modeLevel = m.nav.Level
 	m.paneResize.modeStart = m.paneResize.pair(m.nav.Level)
-	l, _, r := m.explorerColumnWidths()
-	m.paneResize.modeWidths = [2]int{l, r}
 	return m, nil, true
 }
 
@@ -135,15 +133,18 @@ func (m Model) exitPaneResizeMode() (Model, tea.Cmd) {
 	changed := p != s.modeStart
 	// A move that ends on the starting columns saves nothing. A reset always
 	// saves, because equal columns at this width can differ at another.
+	// Both splits are drawn at the current width: the terminal can resize mid-mode.
 	if changed && level == m.nav.Level && p != [2]int{} {
+		m.paneResize = s.withPair(level, s.modeStart)
+		l0, _, r0 := m.explorerColumnWidths()
 		m.paneResize = s.withPair(level, p)
 		l, _, r := m.explorerColumnWidths()
-		changed = l != s.modeWidths[0] || r != s.modeWidths[1]
+		changed = l != l0 || r != r0
 	}
 	if !changed {
 		p = s.modeStart
 	}
-	s.mode, s.count, s.modeMoved, s.modeStart, s.modeWidths = false, "", [2]bool{}, [2]int{}, [2]int{}
+	s.mode, s.count, s.modeMoved, s.modeStart = false, "", [2]bool{}, [2]int{}
 	m.paneResize = s.withPair(level, p)
 	m = m.recomposeThemedContent()
 	if !changed {

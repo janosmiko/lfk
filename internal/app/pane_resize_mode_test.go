@@ -291,3 +291,15 @@ func TestPaneResizeModeStaysBoundToEntryLevel(t *testing.T) {
 	assert.Contains(t, widths, "resource_types")
 	assert.NotContains(t, widths, "resources")
 }
+
+// Entry-time columns are stale after a terminal resize, so exit must compare
+// both splits at the current width.
+func TestPaneResizeModeTerminalResizeKeepsEdit(t *testing.T) {
+	path := isolateViewerPrefs(t)
+	m := resizeModeModel(t)
+	m = resizeKeys(t, m, "H")
+	m.width = 116 // the edit draws the entry columns at this width
+	_ = resizeKeys(t, m, "esc")
+	_, err := os.Stat(path)
+	assert.NoError(t, err, "the edit must be saved")
+}
