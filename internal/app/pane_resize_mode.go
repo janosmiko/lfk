@@ -134,7 +134,7 @@ func (m Model) exitPaneResizeMode() (Model, tea.Cmd) {
 	}
 	// Equal columns at this width can differ at another, so a reset that ends on
 	// the default columns saves the default instead of keeping the old pin.
-	if p != s.modeStart && level == m.nav.Level {
+	if (p != s.modeStart || s.modeReset) && level == m.nav.Level {
 		cols := m.columnsFor(level, p)
 		switch {
 		case s.modeReset && cols == m.columnsFor(level, [2]int{}):

@@ -307,17 +307,25 @@ func TestPaneResizeModeTerminalResizeKeepsEdit(t *testing.T) {
 // A pin that draws the default columns at this width differs at another, so
 // moving back after a reset must still save the default.
 func TestPaneResizeModeResetThenMoveBackSavesDefault(t *testing.T) {
-	path := isolateViewerPrefs(t)
-	m := basePush80Model()
-	m.width = 120
-	def := widthsOf(m)
-	m.paneResize.leftPermille = 115
-	require.Equal(t, def, widthsOf(m), "the pin draws the default columns at 120")
+	for name, pinRight := range map[string]bool{"left pin": false, "both pins (moves return the exact pair)": true} {
+		t.Run(name, func(t *testing.T) {
+			path := isolateViewerPrefs(t)
+			m := basePush80Model()
+			m.width = 120
+			def := widthsOf(m)
+			m.paneResize.leftPermille = 115
+			if pinRight {
+				m.paneResize.rightPermille = widthToPermille(def[2], m.width-6)
+			}
+			require.Equal(t, def, widthsOf(m), "the pins draw the default columns at 120")
 
-	m = resizeKeys(t, m, "ctrl+w", "=", "l", "h", "esc")
-	assert.Equal(t, [2]int{}, m.paneResize.pair(m.nav.Level))
-	_, err := os.Stat(path)
-	require.NoError(t, err, "the reset must be saved")
-	s := readPrefsFile(t, path)
-	assert.True(t, s.ExplorerLeftPermille == nil || *s.ExplorerLeftPermille == 0)
+			m = resizeKeys(t, m, "ctrl+w", "=", "l", "h", "esc")
+			assert.Equal(t, [2]int{}, m.paneResize.pair(m.nav.Level))
+			_, err := os.Stat(path)
+			require.NoError(t, err, "the reset must be saved")
+			s := readPrefsFile(t, path)
+			assert.True(t, s.ExplorerLeftPermille == nil || *s.ExplorerLeftPermille == 0)
+			assert.True(t, s.ExplorerRightPermille == nil || *s.ExplorerRightPermille == 0)
+		})
+	}
 }
