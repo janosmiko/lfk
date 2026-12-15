@@ -207,8 +207,9 @@ log_viewer:
 | `show_preview` | bool | `true` | Startup default for the structured preview side panel. Runtime toggle: `toggle_preview` (`P`). |
 | `show_prefixes` | bool | `true` | Startup default for the `[pod/name/container]` line prefixes. Runtime toggle: `toggle_prefixes` (`p`). |
 | `show_timestamps` | bool | `false` | Startup default for log line timestamps. Runtime toggle: `toggle_timestamps` (`s`). |
-| `preview_live` | bool | `false` | Startup default for the right-pane live-log preview. When true the explorer opens with live logs streaming in the right pane for the selected pod. Runtime toggle: `toggle_preview_logs` (`L`). |
+| `preview_live` | bool | `false` | Startup default for the right-pane live-log preview. When true the explorer opens with live logs streaming in the right pane for the selected pod or workload. Runtime toggle: `toggle_preview_logs` (`L`). |
 | `max_lines` | int | `50000` | Max streamed log lines retained per tab; once exceeded, the oldest lines are dropped so a long-running follow stays bounded in memory. Clamped to `[1000, 1000000]`. |
+| `max_streams` | int | `100` | Max log streams (pods x containers) one workload follow may open. Non-positive values are ignored. |
 | `wrap` | bool | `false` | Startup default for log line wrapping. Runtime toggle: `toggle_wrap` (`>`). |
 
 The deprecated flat keys `log_tail_lines`, `log_tail_lines_short`, and `log_render_ansi` are still accepted as aliases; when both a flat key and its `log_viewer` equivalent are set, `log_viewer` wins.
@@ -591,7 +592,7 @@ The fullscreen viewers (YAML, diff, describe, log, events) honor the shared `sea
 | `tree_view` | `T` | Toggle the ASCII-art tree view (Object Explorer, API Explorer). |
 | `field_doc` | `ctrl+k` | Toggle the schema side pane for the field under the cursor (YAML viewer, Object Explorer). |
 | `toggle_preview` | `P` | Toggle the structured preview side panel (log viewer) / details↔YAML preview (explorer). |
-| `toggle_preview_logs` | `L` | Toggle the right-pane live-log preview for the selected pod or container (explorer; deeper levels only). |
+| `toggle_preview_logs` | `L` | Toggle the right-pane live-log preview for the selected pod, container, or workload (explorer; deeper levels only). |
 | `fullscreen` | `F` | Explorer: cycle layout (hide sidebar -> fullscreen -> restore). Dashboard / event timeline / error log: fullscreen toggle. |
 | `pane_resize_mode` | `ctrl+w` | Explorer: resize the panes with `h`/`l` and `H`/`L`. Rebind if the terminal or browser grabs `ctrl+w`. |
 | `sort_next` | `>` | Sort by next column |

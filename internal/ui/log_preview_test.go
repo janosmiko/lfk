@@ -63,7 +63,7 @@ func TestRenderLogPreviewPadsToHeight(t *testing.T) {
 
 func TestRenderLogPreviewEmptyPodLabel(t *testing.T) {
 	out := stripANSI(RenderLogPreview(nil, "", 40, 4, "", 0))
-	assert.Contains(t, out, "Select a pod to see live logs")
+	assert.Contains(t, out, "Select a pod or workload for live logs")
 	assert.NotContains(t, out, "LIVE LOGS")
 }
 

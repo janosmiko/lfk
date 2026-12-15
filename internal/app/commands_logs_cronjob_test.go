@@ -1,9 +1,11 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/janosmiko/lfk/internal/model"
 	"github.com/stretchr/testify/assert"
@@ -45,7 +47,7 @@ if [ "$1" = "get" ] && [ "$2" = "pods" ]; then
   esac
 fi
 `)
-	selector, err := resolveCronJobPodSelector("kubectl", "", "default", "my-cron", "test-ctx")
+	selector, err := resolveCronJobPodSelector(t.Context(), "kubectl", "", "default", "my-cron", "test-ctx")
 	require.NoError(t, err)
 	assert.Equal(t, "batch.kubernetes.io/job-name=my-cron-200,batch.kubernetes.io/controller-uid=uid-200", selector)
 }
@@ -58,21 +60,21 @@ if [ "$1" = "get" ] && [ "$2" = "pods" ]; then
   esac
 fi
 `)
-	selector, err := resolveCronJobPodSelector("kubectl", "", "default", "my-cron", "test-ctx")
+	selector, err := resolveCronJobPodSelector(t.Context(), "kubectl", "", "default", "my-cron", "test-ctx")
 	require.NoError(t, err)
 	assert.Equal(t, "job-name=my-cron-200,controller-uid=uid-200", selector)
 }
 
 func TestResolveCronJobPodSelector_NoOwnedJobs(t *testing.T) {
 	fakeKubectl(t, cronJobFakeNoJobs)
-	selector, err := resolveCronJobPodSelector("kubectl", "", "default", "my-cron", "test-ctx")
+	selector, err := resolveCronJobPodSelector(t.Context(), "kubectl", "", "default", "my-cron", "test-ctx")
 	require.ErrorIs(t, err, errCronJobNoRuns)
 	assert.Empty(t, selector)
 }
 
 func TestResolveCronJobPodSelector_JobExistsButPodsCleanedUp(t *testing.T) {
 	fakeKubectl(t, cronJobFakeJobsList)
-	selector, err := resolveCronJobPodSelector("kubectl", "", "default", "my-cron", "test-ctx")
+	selector, err := resolveCronJobPodSelector(t.Context(), "kubectl", "", "default", "my-cron", "test-ctx")
 	require.ErrorIs(t, err, errCronJobNoRuns)
 	assert.Empty(t, selector)
 }
@@ -86,9 +88,24 @@ if [ "$1" = "get" ] && [ "$2" = "cronjob" ]; then
   exit 1
 fi
 `)
-	_, err := resolveCronJobPodSelector("kubectl", "", "default", "my-cron", "test-ctx")
+	_, err := resolveCronJobPodSelector(t.Context(), "kubectl", "", "default", "my-cron", "test-ctx")
 	require.Error(t, err)
 	assert.False(t, errors.Is(err, errCronJobNoRuns), "an RBAC-style failure must not collapse into errCronJobNoRuns")
+}
+
+// The live-log preview starts a lookup per selected row. A cancelled lookup
+// must stop its kubectl instead of waiting for a hung API server.
+func TestWorkloadLogArgs_CancelStopsSelectorLookup(t *testing.T) {
+	fakeKubectl(t, `sleep 30`)
+	for _, kind := range []string{"Deployment", "CronJob"} {
+		t.Run(kind, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+			defer cancel()
+			start := time.Now()
+			_, _ = workloadLogArgs(ctx, "kubectl", "", "default", kind, "web", "test-ctx", true)
+			assert.Less(t, time.Since(start), 5*time.Second)
+		})
+	}
 }
 
 func TestResolveCronJobPodSelector_GetJobsFails_ReturnsRealError(t *testing.T) {
@@ -100,7 +117,7 @@ elif [ "$1" = "get" ] && [ "$2" = "jobs" ]; then
   exit 1
 fi
 `)
-	_, err := resolveCronJobPodSelector("kubectl", "", "default", "my-cron", "test-ctx")
+	_, err := resolveCronJobPodSelector(t.Context(), "kubectl", "", "default", "my-cron", "test-ctx")
 	require.Error(t, err)
 	assert.False(t, errors.Is(err, errCronJobNoRuns), "an apiserver outage must not collapse into errCronJobNoRuns")
 }
@@ -112,7 +129,7 @@ if [ "$1" = "get" ] && [ "$2" = "pods" ]; then
   exit 1
 fi
 `)
-	_, err := resolveCronJobPodSelector("kubectl", "", "default", "my-cron", "test-ctx")
+	_, err := resolveCronJobPodSelector(t.Context(), "kubectl", "", "default", "my-cron", "test-ctx")
 	require.Error(t, err)
 	assert.False(t, errors.Is(err, errCronJobNoRuns), "a pod-list failure must not collapse into errCronJobNoRuns")
 }
@@ -122,7 +139,7 @@ fi
 // that Job would win the pick instead of my-cron-200.
 func TestLatestOwnedJob_IgnoresJobOwnedByDifferentCronJob(t *testing.T) {
 	fakeKubectl(t, cronJobFakeJobsList)
-	jobName, jobUID, err := latestOwnedJob("kubectl", "", "default", "my-cron", "test-ctx")
+	jobName, jobUID, err := latestOwnedJob(t.Context(), "kubectl", "", "default", "my-cron", "test-ctx")
 	require.NoError(t, err)
 	assert.Equal(t, "my-cron-200", jobName)
 	assert.Equal(t, "uid-200", jobUID)
@@ -139,7 +156,7 @@ elif [ "$1" = "get" ] && [ "$2" = "jobs" ]; then
   echo '{"items":[{"metadata":{"name":"my-cron-100","uid":"uid-100","creationTimestamp":"2026-08-10T00:00:00Z","ownerReferences":[{"kind":"CronJob","name":"my-cron","uid":"cron-uid-OLD"}]}}]}'
 fi
 `)
-	_, _, err := latestOwnedJob("kubectl", "", "default", "my-cron", "test-ctx")
+	_, _, err := latestOwnedJob(t.Context(), "kubectl", "", "default", "my-cron", "test-ctx")
 	assert.ErrorIs(t, err, errCronJobNoRuns, "an orphaned Job's UID must not match the replacement CronJob's UID")
 }
 
@@ -156,7 +173,7 @@ elif [ "$1" = "get" ] && [ "$2" = "jobs" ]; then
   ]}'
 fi
 `)
-	jobName, jobUID, err := latestOwnedJob("kubectl", "", "default", "my-cron", "test-ctx")
+	jobName, jobUID, err := latestOwnedJob(t.Context(), "kubectl", "", "default", "my-cron", "test-ctx")
 	require.NoError(t, err)
 	assert.Equal(t, "my-cron-200", jobName)
 	assert.Equal(t, "uid-200", jobUID)

@@ -44,6 +44,7 @@ log_viewer:
   show_prefixes: false
   show_timestamps: true
   max_lines: 12345
+  max_streams: 42
   preview_live: true
   wrap: true
 yaml_viewer:
@@ -249,6 +250,7 @@ func TestLoadConfig_AllSettingsWired(t *testing.T) {
 	assert.False(t, ConfigLogShowPrefixes, "log_viewer.show_prefixes")
 	assert.True(t, ConfigLogShowTimestamps, "log_viewer.show_timestamps")
 	assert.Equal(t, 12345, ConfigLogMaxLines, "log_viewer.max_lines")
+	assert.Equal(t, 42, ConfigLogMaxStreams, "log_viewer.max_streams")
 	assert.True(t, ConfigLogPreviewLive, "log_viewer.preview_live")
 	assert.True(t, ConfigLogWrap, "log_viewer.wrap")
 	assert.True(t, ConfigYAMLViewerWrap, "yaml_viewer.wrap")
@@ -672,6 +674,7 @@ func snapshotAllConfigGlobals(t *testing.T) func() {
 	origShowPrefixes := ConfigLogShowPrefixes
 	origShowTimestamps := ConfigLogShowTimestamps
 	origLogMaxLines := ConfigLogMaxLines
+	origLogMaxStreams := ConfigLogMaxStreams
 	origLogPreviewLive := ConfigLogPreviewLive
 	origYAMLWrap := ConfigYAMLViewerWrap
 	origYAMLKYAML := ConfigYAMLViewerKYAML
@@ -783,6 +786,7 @@ func snapshotAllConfigGlobals(t *testing.T) func() {
 		ConfigLogShowPrefixes = origShowPrefixes
 		ConfigLogShowTimestamps = origShowTimestamps
 		ConfigLogMaxLines = origLogMaxLines
+		ConfigLogMaxStreams = origLogMaxStreams
 		ConfigLogPreviewLive = origLogPreviewLive
 		ConfigYAMLViewerWrap = origYAMLWrap
 		ConfigYAMLViewerKYAML = origYAMLKYAML

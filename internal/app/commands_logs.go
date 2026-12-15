@@ -8,11 +8,12 @@ import (
 	"os"
 	"os/exec"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
 	"github.com/janosmiko/lfk/internal/app/scheduler"
 	"github.com/janosmiko/lfk/internal/k8s"
 	"github.com/janosmiko/lfk/internal/logger"
@@ -133,37 +134,17 @@ func (m *Model) startLogStream() tea.Cmd {
 		if logPrevious {
 			followFlag = "--previous"
 		}
-		switch kind {
-		case "CronJob":
-			selector, err := resolveCronJobPodSelector(kubectlPath, kubeconfigPaths, ns, name, m.kubectlContext(kctx))
-			if err != nil {
+		switch {
+		case isWorkloadLogKind(kind):
+			var err error
+			if args, err = workloadLogArgs(ctx, kubectlPath, kubeconfigPaths, ns, kind, name, m.kubectlContext(kctx), !logPrevious); err != nil {
 				select {
 				case ch <- cronJobSentinelLine(name, err):
 				case <-ctx.Done():
 				}
 				return
 			}
-			args = []string{
-				"logs", "-l", selector, "--all-containers=true", "--prefix", followFlag,
-				"--max-log-requests=20", "--ignore-errors", "-n", ns, "--context", m.kubectlContext(kctx),
-			}
-		case "Deployment", "StatefulSet", "DaemonSet", "Job", "Service":
-			// Try to get the pod selector via kubectl so we can follow ALL pods.
-			// kubectl logs deployment/<name> only follows a single pod.
-			selector := kubectlGetPodSelector(kubectlPath, kubeconfigPaths, ns, kind, name, m.kubectlContext(kctx))
-			if selector != "" {
-				args = []string{
-					"logs", "-l", selector, "--all-containers=true", "--prefix", followFlag,
-					"--max-log-requests=20", "--ignore-errors", "-n", ns, "--context", m.kubectlContext(kctx),
-				}
-			} else {
-				// Fallback: use resource reference (follows only one pod).
-				resourceRef := strings.ToLower(kind) + "/" + name
-				args = []string{
-					"logs", resourceRef, "--all-containers=true", "--prefix", followFlag,
-					"--max-log-requests=20", "--ignore-errors", "-n", ns, "--context", m.kubectlContext(kctx),
-				}
-			}
+			args = append(args, followFlag)
 		default:
 			args = []string{"logs", followFlag, name, "-n", ns, "--context", m.kubectlContext(kctx)}
 			if containerName != "" {
@@ -243,6 +224,73 @@ func (m *Model) startLogStream() tea.Cmd {
 	return m.waitForLogLine()
 }
 
+// isWorkloadLogKind reports whether kind streams logs through its pod selector.
+func isWorkloadLogKind(kind string) bool {
+	switch kind {
+	case "Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob", "Service":
+		return true
+	}
+	return false
+}
+
+// workloadLogArgs runs kubectl to resolve the pod selector, so call it off the
+// UI goroutine.
+func workloadLogArgs(ctx context.Context, kubectlPath, kubeconfigPaths, ns, kind, name, kctx string, follow bool) ([]string, error) {
+	var selector string
+	if kind == "CronJob" {
+		s, err := resolveCronJobPodSelector(ctx, kubectlPath, kubeconfigPaths, ns, name, kctx)
+		if err != nil {
+			return nil, err
+		}
+		selector = s
+	} else {
+		selector = kubectlGetPodSelector(ctx, kubectlPath, kubeconfigPaths, ns, kind, name, kctx)
+		// Following kind/name instead would quietly show one pod of many.
+		if selector == "" {
+			return nil, fmt.Errorf("could not determine the pod selector for %s/%s", strings.ToLower(kind), name)
+		}
+	}
+	maxRequests := minWorkloadLogStreams
+	// kubectl refuses a follow over --max-log-requests and lists pods again after
+	// this count, so it gets the ceiling: a rollout can add a pod in between.
+	if follow {
+		maxRequests = ui.ConfigLogMaxStreams
+	}
+	if follow && selector != "" {
+		n, err := countLogStreams(ctx, kubectlPath, kubeconfigPaths, ns, kctx, selector)
+		switch {
+		case err != nil:
+			logger.Warn("Counting workload log streams failed", "selector", selector, "error", err)
+		case n > ui.ConfigLogMaxStreams:
+			return nil, fmt.Errorf("%s/%s has %d log streams (pods x containers), over the limit of %d (log_viewer.max_streams): open a single pod's logs instead",
+				strings.ToLower(kind), name, n, ui.ConfigLogMaxStreams)
+		}
+	}
+	return workloadLogBaseArgs(kind, name, selector, ns, kctx, maxRequests), nil
+}
+
+// minWorkloadLogStreams is the --max-log-requests value for snapshots, which
+// kubectl does not check against the limit.
+const minWorkloadLogStreams = 20
+
+// countLogStreams returns how many log streams `kubectl logs --all-containers`
+// opens for selector: one per init, regular, and ephemeral container.
+func countLogStreams(ctx context.Context, kubectlPath, kubeconfigPaths, ns, kctx, selector string) (int, error) {
+	getArgs := []string{
+		"get", "pods", "-l", selector, "-n", ns, "--context", kctx, "-o",
+		`jsonpath={range .items[*]}{.spec.initContainers[*].name} {.spec.containers[*].name} {.spec.ephemeralContainers[*].name}{"\n"}{end}`,
+	}
+	cmd := exec.CommandContext(ctx, kubectlPath, k8s.DemoKubectlArgs(getArgs)...)
+	cmd.Env = append(os.Environ(), "KUBECONFIG="+kubeconfigPaths)
+	logExecCmd("Running kubectl command", cmd)
+	out, err := runKubectlJSON(cmd)
+	if err != nil {
+		return 0, err
+	}
+	// Container names are DNS labels, so they never contain spaces.
+	return len(strings.Fields(string(out))), nil
+}
+
 // kubectlGetPodSelector runs kubectl to extract the pod selector labels for a
 // parent resource (Deployment, StatefulSet, etc.). It uses kubectl rather than
 // the Go client so that OIDC tokens are discovered/cached by the same credential
@@ -252,7 +300,7 @@ func (m *Model) startLogStream() tea.Cmd {
 // recognise), not lfk's potentially disambiguated display name. Callers in
 // the app package should use Model.kubectlContext to translate before
 // invoking this helper.
-func kubectlGetPodSelector(kubectlPath, kubeconfigPaths, ns, kind, name, kctx string) string {
+func kubectlGetPodSelector(ctx context.Context, kubectlPath, kubeconfigPaths, ns, kind, name, kctx string) string {
 	// For CronJobs there's no direct pod selector.
 	if kind == "CronJob" {
 		return ""
@@ -266,8 +314,9 @@ func kubectlGetPodSelector(kubectlPath, kubeconfigPaths, ns, kind, name, kctx st
 		"-o", "json",
 	}
 
-	cmd := exec.Command(kubectlPath, k8s.DemoKubectlArgs(getArgs)...)
+	cmd := exec.CommandContext(ctx, kubectlPath, k8s.DemoKubectlArgs(getArgs)...)
 	cmd.Env = append(os.Environ(), "KUBECONFIG="+kubeconfigPaths)
+	cmd.WaitDelay = selectorLookupWaitDelay
 	logExecCmd("Running kubectl command", cmd)
 	out, err := cmd.Output()
 	if err != nil {
@@ -286,36 +335,24 @@ func kubectlGetPodSelector(kubectlPath, kubeconfigPaths, ns, kind, name, kctx st
 		return ""
 	}
 
-	var labels map[string]string
-
+	var sel metav1.LabelSelector
 	if kind == "Service" {
 		// Service selector is a plain map.
-		if err := json.Unmarshal(obj.Spec.Selector, &labels); err != nil {
+		if err := json.Unmarshal(obj.Spec.Selector, &sel.MatchLabels); err != nil {
 			logger.Error("Failed to parse service selector", "error", err)
 			return ""
 		}
-	} else {
-		// Deployment/StatefulSet/DaemonSet/Job selector has matchLabels.
-		var sel struct {
-			MatchLabels map[string]string `json:"matchLabels"`
-		}
-		if err := json.Unmarshal(obj.Spec.Selector, &sel); err != nil {
-			logger.Error("Failed to parse selector", "error", err)
-			return ""
-		}
-		labels = sel.MatchLabels
-	}
-
-	if len(labels) == 0 {
+	} else if err := json.Unmarshal(obj.Spec.Selector, &sel); err != nil {
+		logger.Error("Failed to parse selector", "error", err)
 		return ""
 	}
 
-	parts := make([]string, 0, len(labels))
-	for k, v := range labels {
-		parts = append(parts, k+"="+v)
+	parsed, err := metav1.LabelSelectorAsSelector(&sel)
+	if err != nil {
+		logger.Error("Invalid pod selector", "resource", resourceRef, "error", err)
+		return ""
 	}
-	sort.Strings(parts)
-	return strings.Join(parts, ",")
+	return parsed.String()
 }
 
 // matchesContainerFilter checks whether a prefixed log line belongs to one of
@@ -409,7 +446,7 @@ func (m *Model) fetchOlderLogs() tea.Cmd {
 		var args []string //nolint:prealloc
 		switch kind {
 		case "CronJob":
-			selector, err := resolveCronJobPodSelector(kubectlPath, kubeconfigPaths, ns, name, m.kubectlContext(kctx))
+			selector, err := resolveCronJobPodSelector(ctx, kubectlPath, kubeconfigPaths, ns, name, m.kubectlContext(kctx))
 			if err != nil {
 				return logHistoryMsg{err: err, prevTotal: prevTotal}
 			}
@@ -418,7 +455,7 @@ func (m *Model) fetchOlderLogs() tea.Cmd {
 				"--max-log-requests=20", "-n", ns, "--context", m.kubectlContext(kctx),
 			}
 		case "Deployment", "StatefulSet", "DaemonSet", "Job", "Service":
-			selector := kubectlGetPodSelector(kubectlPath, kubeconfigPaths, ns, kind, name, m.kubectlContext(kctx))
+			selector := kubectlGetPodSelector(ctx, kubectlPath, kubeconfigPaths, ns, kind, name, m.kubectlContext(kctx))
 			if selector != "" {
 				args = []string{
 					"logs", "-l", selector, "--all-containers=true", "--prefix",
@@ -541,7 +578,7 @@ func (m *Model) saveAllLogs() tea.Cmd {
 		var args []string
 		switch kind {
 		case "CronJob":
-			selector, err := resolveCronJobPodSelector(kubectlPath, kubeconfigPaths, ns, name, m.kubectlContext(kctx))
+			selector, err := resolveCronJobPodSelector(context.Background(), kubectlPath, kubeconfigPaths, ns, name, m.kubectlContext(kctx))
 			if err != nil {
 				return logSaveAllMsg{err: err}
 			}
@@ -550,7 +587,7 @@ func (m *Model) saveAllLogs() tea.Cmd {
 				"--max-log-requests=20", "--timestamps", "-n", ns, "--context", m.kubectlContext(kctx),
 			}
 		case "Deployment", "StatefulSet", "DaemonSet", "Job", "Service":
-			selector := kubectlGetPodSelector(kubectlPath, kubeconfigPaths, ns, kind, name, m.kubectlContext(kctx))
+			selector := kubectlGetPodSelector(context.Background(), kubectlPath, kubeconfigPaths, ns, kind, name, m.kubectlContext(kctx))
 			if selector != "" {
 				args = []string{
 					"logs", "-l", selector, "--all-containers=true", "--prefix",

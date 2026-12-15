@@ -378,9 +378,9 @@ func wkTogglePreviewAvailable(c *wkCtx) bool {
 // never reaches handleExplorerToggleLogPreview there, regardless of
 // fullLogPreview. Below LevelClusters: turning the preview OFF always
 // succeeds, so once it is already on the key stays available regardless of
-// kind. Turning it ON only produces a real log stream for a Pod row, or a
-// Container row with an owning pod name resolved (m.nav.OwnedName, set at
-// LevelContainers).
+// kind. Turning it ON only produces a real log stream for a Pod or workload
+// row, or a Container row with an owning pod name resolved (m.nav.OwnedName,
+// set at LevelContainers).
 func wkTogglePreviewLogsAvailable(c *wkCtx) bool {
 	if c.level == model.LevelClusters {
 		return false
@@ -388,7 +388,7 @@ func wkTogglePreviewLogsAvailable(c *wkCtx) bool {
 	if c.m.fullLogPreview {
 		return true
 	}
-	return c.kind == "Pod" || (c.kind == "Container" && c.m.nav.OwnedName != "")
+	return c.kind == "Pod" || isWorkloadLogKind(c.kind) || (c.kind == "Container" && c.m.nav.OwnedName != "")
 }
 
 // wkAPIExplorerAvailable mirrors openExplainBrowser's level switch

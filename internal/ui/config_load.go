@@ -420,9 +420,12 @@ type LogViewerConfig struct {
 	// dropped. Default 50000. Clamped to [1000, 1000000]. Bounds memory for a
 	// long-running follow.
 	MaxLines *int `json:"max_lines" yaml:"max_lines"`
+	// MaxStreams: max log streams (pods x containers) one workload follow may
+	// open. Default 100. Non-positive values are ignored.
+	MaxStreams *int `json:"max_streams" yaml:"max_streams"`
 	// PreviewLive: startup default for the right-pane live-log preview toggle
 	// (runtime toggle: L). When true the explorer opens with live logs streaming
-	// in the right pane for the selected pod. Default false.
+	// in the right pane for the selected pod or workload. Default false.
 	PreviewLive *bool `json:"preview_live" yaml:"preview_live"`
 	// Wrap: startup default for line wrapping (runtime toggle: >). Default false.
 	Wrap *bool `json:"wrap" yaml:"wrap"`

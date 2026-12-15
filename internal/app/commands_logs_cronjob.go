@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,10 +25,15 @@ var errCronJobNoRuns = errors.New("no runs yet")
 
 var errCronJobUIDMissing = errors.New("cronjob uid missing")
 
+// selectorLookupWaitDelay bounds the wait after a cancel, because a credential
+// plugin that kubectl started can keep the output pipe open.
+const selectorLookupWaitDelay = 2 * time.Second
+
 // runKubectlJSON runs cmd and returns its stdout, folding stderr into the
 // error so an RBAC denial or apiserver message reaches the user instead of
 // the bare "exit status 1" exec.Output leaves behind.
 func runKubectlJSON(cmd *exec.Cmd) ([]byte, error) {
+	cmd.WaitDelay = selectorLookupWaitDelay
 	out, err := cmd.Output()
 	if err == nil {
 		return out, nil
@@ -50,8 +56,8 @@ func cronJobSentinelLine(cronJobName string, err error) string {
 
 // resolveCronJobPodSelector returns errCronJobNoRuns only for a genuine empty
 // result. Any other error is a real kubectl failure, not "no runs yet".
-func resolveCronJobPodSelector(kubectlPath, kubeconfigPaths, ns, name, kctx string) (selector string, err error) {
-	jobName, jobUID, err := latestOwnedJob(kubectlPath, kubeconfigPaths, ns, name, kctx)
+func resolveCronJobPodSelector(ctx context.Context, kubectlPath, kubeconfigPaths, ns, name, kctx string) (selector string, err error) {
+	jobName, jobUID, err := latestOwnedJob(ctx, kubectlPath, kubeconfigPaths, ns, name, kctx)
 	if err != nil {
 		return "", err
 	}
@@ -60,7 +66,7 @@ func resolveCronJobPodSelector(kubectlPath, kubeconfigPaths, ns, name, kctx stri
 		"batch.kubernetes.io/job-name=" + jobName + ",batch.kubernetes.io/controller-uid=" + jobUID,
 		"job-name=" + jobName + ",controller-uid=" + jobUID,
 	} {
-		has, err := podSelectorHasPods(kubectlPath, kubeconfigPaths, ns, kctx, candidate)
+		has, err := podSelectorHasPods(ctx, kubectlPath, kubeconfigPaths, ns, kctx, candidate)
 		if err != nil {
 			return "", fmt.Errorf("check pods for %s: %w", candidate, err)
 		}
@@ -73,14 +79,14 @@ func resolveCronJobPodSelector(kubectlPath, kubeconfigPaths, ns, name, kctx stri
 
 // latestOwnedJob matches ownership by UID - an orphaned Job keeps the OLD
 // CronJob's UID, so name matching would leak its run to a same-named replacement.
-func latestOwnedJob(kubectlPath, kubeconfigPaths, ns, cronJobName, kctx string) (jobName, jobUID string, err error) {
-	cronJobUID, err := getCronJobUID(kubectlPath, kubeconfigPaths, ns, cronJobName, kctx)
+func latestOwnedJob(ctx context.Context, kubectlPath, kubeconfigPaths, ns, cronJobName, kctx string) (jobName, jobUID string, err error) {
+	cronJobUID, err := getCronJobUID(ctx, kubectlPath, kubeconfigPaths, ns, cronJobName, kctx)
 	if err != nil {
 		return "", "", fmt.Errorf("get cronjob %s: %w", cronJobName, err)
 	}
 
 	getArgs := []string{"get", "jobs", "-n", ns, "--context", kctx, "-o", "json"}
-	cmd := exec.Command(kubectlPath, k8s.DemoKubectlArgs(getArgs)...)
+	cmd := exec.CommandContext(ctx, kubectlPath, k8s.DemoKubectlArgs(getArgs)...)
 	cmd.Env = append(os.Environ(), "KUBECONFIG="+kubeconfigPaths)
 	logExecCmd("Running kubectl command", cmd)
 	out, cmdErr := runKubectlJSON(cmd)
@@ -138,9 +144,9 @@ func latestOwnedJob(kubectlPath, kubeconfigPaths, ns, cronJobName, kctx string) 
 
 // getCronJobUID reads the live CronJob's UID via kubectl, so ownership can be
 // matched by UID rather than name (see latestOwnedJob).
-func getCronJobUID(kubectlPath, kubeconfigPaths, ns, name, kctx string) (string, error) {
+func getCronJobUID(ctx context.Context, kubectlPath, kubeconfigPaths, ns, name, kctx string) (string, error) {
 	getArgs := []string{"get", "cronjob", name, "-n", ns, "--context", kctx, "-o", "json"}
-	cmd := exec.Command(kubectlPath, k8s.DemoKubectlArgs(getArgs)...)
+	cmd := exec.CommandContext(ctx, kubectlPath, k8s.DemoKubectlArgs(getArgs)...)
 	cmd.Env = append(os.Environ(), "KUBECONFIG="+kubeconfigPaths)
 	logExecCmd("Running kubectl command", cmd)
 	out, err := runKubectlJSON(cmd)
@@ -165,9 +171,9 @@ func getCronJobUID(kubectlPath, kubeconfigPaths, ns, name, kctx string) (string,
 // podSelectorHasPods reports whether at least one pod currently matches
 // selector, so a candidate label-key convention can be verified before it is
 // handed to `kubectl logs -l`.
-func podSelectorHasPods(kubectlPath, kubeconfigPaths, ns, kctx, selector string) (bool, error) {
+func podSelectorHasPods(ctx context.Context, kubectlPath, kubeconfigPaths, ns, kctx, selector string) (bool, error) {
 	getArgs := []string{"get", "pods", "-l", selector, "-n", ns, "--context", kctx, "-o", "name"}
-	cmd := exec.Command(kubectlPath, k8s.DemoKubectlArgs(getArgs)...)
+	cmd := exec.CommandContext(ctx, kubectlPath, k8s.DemoKubectlArgs(getArgs)...)
 	cmd.Env = append(os.Environ(), "KUBECONFIG="+kubeconfigPaths)
 	logExecCmd("Running kubectl command", cmd)
 	out, err := runKubectlJSON(cmd)

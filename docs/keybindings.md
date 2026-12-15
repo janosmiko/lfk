@@ -75,7 +75,7 @@ chords, which all start with `g`; re-point the ones you use at the new prefix.
 | `F1` | Toggle help screen |
 | `?` | Search keymaps — see [Keymaps Overlay](#keymaps-overlay) |
 | `P` | Toggle between details summary and YAML preview |
-| `L` | Toggle live-log preview pane for selected pod or container (streaming tail in right pane; deeper levels only) |
+| `L` | Toggle live-log preview pane for selected pod, container, or workload (streaming tail in right pane; deeper levels only) |
 | `F` | Cycle layout: hide sidebar -> fullscreen -> restore (dashboards toggle fullscreen) |
 | `Ctrl+W` | Resize panes: `h`/`l` sidebar border, `H`/`L` preview border, count prefix (`5l`), `=` reset, `Esc` done. Saved on exit |
 | `M` | Toggle resource relationship map view |

@@ -887,13 +887,18 @@
         },
         "preview_live": {
           "type": "boolean",
-          "description": "Startup default for the right-pane live-log preview toggle (runtime toggle: L). When true the explorer opens with live logs streaming in the right pane for the selected pod.",
+          "description": "Startup default for the right-pane live-log preview toggle (runtime toggle: L). When true the explorer opens with live logs streaming in the right pane for the selected pod or workload.",
           "default": false
         },
         "max_lines": {
           "type": "integer",
           "description": "Maximum streamed log lines retained per tab. Once exceeded, the oldest lines are dropped so a long-running follow does not grow memory without bound. Clamped to [1000, 1000000].",
           "default": 50000
+        },
+        "max_streams": {
+          "type": "integer",
+          "description": "Maximum log streams (pods x containers) one workload follow may open. A workload over the limit shows a message instead of streaming. Non-positive values are ignored.",
+          "default": 100
         },
         "wrap": {
           "type": "boolean",
