@@ -250,7 +250,7 @@ func workloadLogArgs(ctx context.Context, kubectlPath, kubeconfigPaths, ns, kind
 	// kubectl refuses a follow over --max-log-requests and lists pods again after
 	// this count, so it gets the ceiling: a rollout can add a pod in between.
 	if follow && selector != "" {
-		maxRequests = max(minWorkloadLogStreams, ui.ConfigLogMaxStreams)
+		maxRequests = ui.ConfigLogMaxStreams
 		n, err := countLogStreams(ctx, kubectlPath, kubeconfigPaths, ns, kctx, selector)
 		switch {
 		case err != nil:
@@ -263,8 +263,8 @@ func workloadLogArgs(ctx context.Context, kubectlPath, kubeconfigPaths, ns, kind
 	return workloadLogBaseArgs(kind, name, selector, ns, kctx, maxRequests), nil
 }
 
-// minWorkloadLogStreams is the --max-log-requests value used before this
-// count existed, kept so snapshots and small ceilings see no change.
+// minWorkloadLogStreams is the --max-log-requests value for snapshots, which
+// kubectl does not check against the limit.
 const minWorkloadLogStreams = 20
 
 // countLogStreams returns how many log streams `kubectl logs --all-containers`

@@ -52,6 +52,18 @@ func TestWorkloadLogArgs_CountFailureStillStreams(t *testing.T) {
 	assert.Contains(t, args, fmt.Sprintf("--max-log-requests=%d", ui.ConfigLogMaxStreams))
 }
 
+// A ceiling below the old default of 20 must still bind kubectl when the count
+// cannot run.
+func TestWorkloadLogArgs_SmallCeilingBindsKubectl(t *testing.T) {
+	orig := ui.ConfigLogMaxStreams
+	t.Cleanup(func() { ui.ConfigLogMaxStreams = orig })
+	ui.ConfigLogMaxStreams = 5
+	fakeWorkloadKubectl(t, -1)
+	args, err := workloadLogArgs(t.Context(), "kubectl", "", "ns", "Deployment", "web", "kctx", true)
+	require.NoError(t, err)
+	assert.Contains(t, args, "--max-log-requests=5")
+}
+
 // kubectl only enforces the limit when following, so a snapshot skips the count.
 func TestWorkloadLogArgs_NoFollowSkipsCount(t *testing.T) {
 	calls := fakeWorkloadKubectl(t, 500)
