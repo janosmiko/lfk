@@ -579,6 +579,7 @@
         "open_marks": { "type": "string" },
         "terminal_toggle": { "type": "string" },
         "mouse_toggle": { "type": "string" },
+        "pane_resize_mode": { "type": "string" },
         "readonly_toggle": { "type": "string" },
         "cluster_color_picker": { "type": "string" },
         "local_cluster_manager": { "type": "string" },

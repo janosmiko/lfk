@@ -45,6 +45,15 @@ type paneResizeState struct {
 	levels   map[model.Level][2]int
 	// Level the current drag started on, so a level change mid-drag saves to the right one.
 	dragLevel model.Level
+	// Keyboard resize mode. modeStart is the pair at entry and modeMoved
+	// marks the sides the user moved, so the pin on the other side is
+	// dropped on exit.
+	mode      bool
+	count     string
+	modeStart [2]int
+	// Left and right widths at entry, so a move that ends where it began saves nothing.
+	modeWidths [2]int
+	modeMoved  [2]bool
 }
 
 // at returns the state with the split of level loaded, so apply and the drag
