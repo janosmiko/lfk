@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/janosmiko/lfk/internal/model"
+	"github.com/janosmiko/lfk/internal/ui"
 )
 
 func resizeKeys(t *testing.T, m Model, keys ...string) Model {
@@ -229,4 +230,64 @@ func TestPaneResizeModeHintBar(t *testing.T) {
 	for _, want := range []string{"h/l", "H/L", "=", "esc"} {
 		assert.Contains(t, bar, want)
 	}
+}
+
+// While a mouse drag owns the widths, keyboard moves would not show and the
+// release would drop them.
+func TestPaneResizeModeNotEnteredMidDrag(t *testing.T) {
+	m := basePush80Model()
+	m.paneResize.drag = dividerLeft
+	m = resizeKeys(t, m, "ctrl+w")
+	assert.False(t, m.paneResize.mode)
+}
+
+func TestPaneResizeModeEqualsAsEntryKeyStillResets(t *testing.T) {
+	isolateViewerPrefs(t)
+	orig := ui.ActiveKeybindings.PaneResizeMode
+	t.Cleanup(func() { ui.ActiveKeybindings.PaneResizeMode = orig })
+	ui.ActiveKeybindings.PaneResizeMode = "="
+	m := basePush80Model()
+	m.paneResize.leftPermille = 300
+	m = resizeKeys(t, m, "=", "=")
+	assert.True(t, m.paneResize.mode, "= resets inside the mode, esc leaves")
+	assert.Equal(t, 0, m.paneResize.leftPermille)
+}
+
+// A saved split can draw the same columns as the default at this width, but
+// not at another, so an explicit reset must still clear it.
+func TestPaneResizeModeResetSavesWhenWidthsAlreadyMatch(t *testing.T) {
+	path := isolateViewerPrefs(t)
+	m := basePush80Model()
+	def := widthsOf(m)
+	usable := m.width - 6
+	m.paneResize.leftPermille = widthToPermille(def[0], usable)
+	m.paneResize.rightPermille = widthToPermille(def[2], usable)
+	require.Equal(t, def, widthsOf(m))
+	require.True(t, m.paneResize.active())
+
+	m = resizeKeys(t, m, "ctrl+w", "=", "esc")
+	_, err := os.Stat(path)
+	require.NoError(t, err, "the reset must be saved")
+	s := readPrefsFile(t, path)
+	assert.True(t, s.ExplorerLeftPermille == nil || *s.ExplorerLeftPermille == 0)
+	assert.True(t, s.ExplorerRightPermille == nil || *s.ExplorerRightPermille == 0)
+}
+
+// A pending bookmark can change the level while the mode is on. The edit
+// belongs to the level it was made on.
+func TestPaneResizeModeStaysBoundToEntryLevel(t *testing.T) {
+	path := isolateViewerPrefs(t)
+	m := basePush80Model()
+	m.nav.Level = model.LevelResourceTypes
+	m.paneResize.perLevel = true
+	m = resizeKeys(t, m, "ctrl+w", "l")
+	m.nav.Level = model.LevelResources
+	m = resizeKeys(t, m, "esc")
+
+	assert.False(t, m.paneResize.mode)
+	assert.Contains(t, m.paneResize.levels, model.LevelResourceTypes)
+	assert.NotContains(t, m.paneResize.levels, model.LevelResources)
+	widths := readPrefsFile(t, path).ExplorerPaneWidths
+	assert.Contains(t, widths, "resource_types")
+	assert.NotContains(t, widths, "resources")
 }

@@ -45,9 +45,14 @@ func (m Model) handlePaneResizeEntry(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, b
 		m.setStatusMessage("Pane resize is unavailable in fullscreen", true)
 		return m, scheduleStatusClear(), true
 	}
+	// A held drag owns the widths, and its release would drop keyboard moves.
+	if m.paneResize.drag != dividerNone {
+		return m, nil, true
+	}
 	m.paneResize.mode = true
 	m.paneResize.count = ""
 	m.paneResize.modeMoved = [2]bool{}
+	m.paneResize.modeLevel = m.nav.Level
 	m.paneResize.modeStart = m.paneResize.pair(m.nav.Level)
 	l, _, r := m.explorerColumnWidths()
 	m.paneResize.modeWidths = [2]int{l, r}
@@ -62,7 +67,17 @@ func (m Model) handlePaneResizeKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
-	if key == "esc" || key == "enter" || key == "q" || key == "ctrl+c" || key == ui.ActiveKeybindings.PaneResizeMode {
+	exit := key == "esc" || key == "enter" || key == "q" || key == "ctrl+c" || key == ui.ActiveKeybindings.PaneResizeMode
+	switch {
+	case m.nav.Level != m.paneResize.modeLevel:
+		exit = true
+	case key == "=": // before the exit keys, so an entry key bound to "=" cannot hide it
+		m.paneResize.count = ""
+		m.paneResize.modeMoved = [2]bool{true, true}
+		m.paneResize = m.paneResize.withPair(m.nav.Level, [2]int{})
+		return m.recomposeThemedContent(), nil
+	}
+	if exit {
 		mdl, cmd := m.exitPaneResizeMode()
 		return mdl, cmd
 	}
@@ -75,11 +90,6 @@ func (m Model) handlePaneResizeKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.movePaneDivider(dividerRight, -1), nil
 	case "L", "shift+right":
 		return m.movePaneDivider(dividerRight, 1), nil
-	case "=":
-		m.paneResize.count = ""
-		m.paneResize.modeMoved = [2]bool{true, true}
-		m.paneResize = m.paneResize.withPair(m.nav.Level, [2]int{})
-		return m.recomposeThemedContent(), nil
 	}
 	m.paneResize.count = ""
 	return m, nil
@@ -115,16 +125,21 @@ func (m Model) movePaneDivider(d paneDivider, dir int) Model {
 // exitPaneResizeMode leaves the mode and saves the split once, if it changed.
 func (m Model) exitPaneResizeMode() (Model, tea.Cmd) {
 	s := m.paneResize
-	level := m.nav.Level
+	level := s.modeLevel
 	p := s.pair(level)
 	for i, moved := range s.modeMoved {
 		if !moved {
 			p[i] = s.modeStart[i]
 		}
 	}
-	m.paneResize = s.withPair(level, p)
-	l, _, r := m.explorerColumnWidths()
-	changed := l != s.modeWidths[0] || r != s.modeWidths[1]
+	changed := p != s.modeStart
+	// A move that ends on the starting columns saves nothing. A reset always
+	// saves, because equal columns at this width can differ at another.
+	if changed && level == m.nav.Level && p != [2]int{} {
+		m.paneResize = s.withPair(level, p)
+		l, _, r := m.explorerColumnWidths()
+		changed = l != s.modeWidths[0] || r != s.modeWidths[1]
+	}
 	if !changed {
 		p = s.modeStart
 	}

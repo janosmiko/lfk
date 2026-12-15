@@ -54,6 +54,8 @@ type paneResizeState struct {
 	// Left and right widths at entry, so a move that ends where it began saves nothing.
 	modeWidths [2]int
 	modeMoved  [2]bool
+	// Level the mode started on: a pending bookmark can change the level mid-mode.
+	modeLevel model.Level
 }
 
 // at returns the state with the split of level loaded, so apply and the drag
