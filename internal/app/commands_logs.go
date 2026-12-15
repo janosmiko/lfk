@@ -234,7 +234,7 @@ func isWorkloadLogKind(kind string) bool {
 }
 
 // workloadLogArgs runs kubectl to resolve the pod selector, so call it off the
-// UI goroutine. Only the CronJob lookup returns an error.
+// UI goroutine.
 func workloadLogArgs(ctx context.Context, kubectlPath, kubeconfigPaths, ns, kind, name, kctx string, follow bool) ([]string, error) {
 	var selector string
 	if kind == "CronJob" {
@@ -245,12 +245,18 @@ func workloadLogArgs(ctx context.Context, kubectlPath, kubeconfigPaths, ns, kind
 		selector = s
 	} else {
 		selector = kubectlGetPodSelector(ctx, kubectlPath, kubeconfigPaths, ns, kind, name, kctx)
+		// Following kind/name instead would quietly show one pod of many.
+		if selector == "" {
+			return nil, fmt.Errorf("could not determine the pod selector for %s/%s", strings.ToLower(kind), name)
+		}
 	}
 	maxRequests := minWorkloadLogStreams
 	// kubectl refuses a follow over --max-log-requests and lists pods again after
 	// this count, so it gets the ceiling: a rollout can add a pod in between.
-	if follow && selector != "" {
+	if follow {
 		maxRequests = ui.ConfigLogMaxStreams
+	}
+	if follow && selector != "" {
 		n, err := countLogStreams(ctx, kubectlPath, kubeconfigPaths, ns, kctx, selector)
 		switch {
 		case err != nil:

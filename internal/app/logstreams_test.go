@@ -37,6 +37,14 @@ func TestWorkloadLogArgs_FollowUsesCeilingAsLimit(t *testing.T) {
 	assert.Contains(t, args, fmt.Sprintf("--max-log-requests=%d", ui.ConfigLogMaxStreams))
 }
 
+// Falling back to kind/name would quietly follow one pod of many.
+func TestWorkloadLogArgs_SelectorLookupFailureIsAnError(t *testing.T) {
+	fakeKubectl(t, `echo "forbidden" >&2; exit 1`)
+	_, err := workloadLogArgs(t.Context(), "kubectl", "", "ns", "Deployment", "web", "kctx", true)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "deployment/web")
+}
+
 func TestWorkloadLogArgs_OverCeilingIsAClearError(t *testing.T) {
 	fakeWorkloadKubectl(t, ui.ConfigLogMaxStreams+1)
 	_, err := workloadLogArgs(t.Context(), "kubectl", "", "ns", "Deployment", "web", "kctx", true)
