@@ -28,18 +28,13 @@ fi
 	return argvLog
 }
 
-func TestWorkloadLogArgs_FollowRaisesLimitToStreamCount(t *testing.T) {
+// The count can be stale by the time kubectl lists pods (a rollout adds one),
+// so kubectl gets the ceiling, not the exact count.
+func TestWorkloadLogArgs_FollowUsesCeilingAsLimit(t *testing.T) {
 	fakeWorkloadKubectl(t, 35)
 	args, err := workloadLogArgs(t.Context(), "kubectl", "", "ns", "Deployment", "web", "kctx", true)
 	require.NoError(t, err)
-	assert.Contains(t, args, "--max-log-requests=35")
-}
-
-func TestWorkloadLogArgs_SmallWorkloadKeepsDefaultLimit(t *testing.T) {
-	fakeWorkloadKubectl(t, 3)
-	args, err := workloadLogArgs(t.Context(), "kubectl", "", "ns", "Deployment", "web", "kctx", true)
-	require.NoError(t, err)
-	assert.Contains(t, args, "--max-log-requests=20")
+	assert.Contains(t, args, fmt.Sprintf("--max-log-requests=%d", ui.ConfigLogMaxStreams))
 }
 
 func TestWorkloadLogArgs_OverCeilingIsAClearError(t *testing.T) {
@@ -49,12 +44,12 @@ func TestWorkloadLogArgs_OverCeilingIsAClearError(t *testing.T) {
 	assert.Contains(t, err.Error(), fmt.Sprint(ui.ConfigLogMaxStreams))
 }
 
-// A failed count must not block the stream: kubectl still gets its say.
-func TestWorkloadLogArgs_CountFailureKeepsDefaultLimit(t *testing.T) {
+// A failed count must not block the stream: kubectl still enforces the ceiling.
+func TestWorkloadLogArgs_CountFailureStillStreams(t *testing.T) {
 	fakeWorkloadKubectl(t, -1)
 	args, err := workloadLogArgs(t.Context(), "kubectl", "", "ns", "Deployment", "web", "kctx", true)
 	require.NoError(t, err)
-	assert.Contains(t, args, "--max-log-requests=20")
+	assert.Contains(t, args, fmt.Sprintf("--max-log-requests=%d", ui.ConfigLogMaxStreams))
 }
 
 // kubectl only enforces the limit when following, so a snapshot skips the count.
@@ -76,4 +71,26 @@ func TestWorkloadLogArgs_CeilingComesFromConfig(t *testing.T) {
 	_, err := workloadLogArgs(t.Context(), "kubectl", "", "ns", "Deployment", "web", "kctx", true)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "limit of 10")
+}
+
+// A pod must match both selector parts, or neighbors sharing app=web leak in.
+func TestKubectlGetPodSelector_KeepsMatchExpressions(t *testing.T) {
+	fakeKubectl(t, `echo '{"spec":{"selector":{"matchLabels":{"app":"web"},"matchExpressions":[{"key":"tier","operator":"In","values":["frontend"]}]}}}'`)
+	got := kubectlGetPodSelector(t.Context(), "kubectl", "", "ns", "Deployment", "web", "kctx")
+	assert.Equal(t, "app=web,tier in (frontend)", got)
+}
+
+func TestKubectlGetPodSelector_ServiceFlatMap(t *testing.T) {
+	fakeKubectl(t, `echo '{"spec":{"selector":{"tier":"front","app":"web"}}}'`)
+	got := kubectlGetPodSelector(t.Context(), "kubectl", "", "ns", "Service", "web", "kctx")
+	assert.Equal(t, "app=web,tier=front", got)
+}
+
+// The stream sentinel also carries Deployment/StatefulSet/... errors, so the
+// status must not call them CronJob failures.
+func TestWorkloadStreamErrorIsNotLabelledCronJob(t *testing.T) {
+	m := Model{mode: modeLogs, width: 80, height: 40}
+	m.applyCronJobSentinelLine(cronJobErrorSentinel + "deployment/web has 101 log streams")
+	assert.NotContains(t, m.statusMessage, "CronJob")
+	assert.Contains(t, m.statusMessage, "deployment/web")
 }

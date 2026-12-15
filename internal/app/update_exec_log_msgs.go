@@ -83,7 +83,7 @@ func (m *Model) applyCronJobSentinelLine(line string) bool {
 		return true
 	}
 	if errMsg, ok := strings.CutPrefix(line, cronJobErrorSentinel); ok {
-		m.setStatusMessage("Failed to resolve CronJob logs: "+errMsg, true)
+		m.setStatusMessage("Failed to start workload logs: "+errMsg, true)
 		return true
 	}
 	return false

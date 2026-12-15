@@ -8,11 +8,12 @@ import (
 	"os"
 	"os/exec"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
 	"github.com/janosmiko/lfk/internal/app/scheduler"
 	"github.com/janosmiko/lfk/internal/k8s"
 	"github.com/janosmiko/lfk/internal/logger"
@@ -246,9 +247,10 @@ func workloadLogArgs(ctx context.Context, kubectlPath, kubeconfigPaths, ns, kind
 		selector = kubectlGetPodSelector(ctx, kubectlPath, kubeconfigPaths, ns, kind, name, kctx)
 	}
 	maxRequests := minWorkloadLogStreams
-	// kubectl refuses to follow more streams than --max-log-requests allows,
-	// and counts one per container of every matched pod.
+	// kubectl refuses a follow over --max-log-requests and lists pods again after
+	// this count, so it gets the ceiling: a rollout can add a pod in between.
 	if follow && selector != "" {
+		maxRequests = max(minWorkloadLogStreams, ui.ConfigLogMaxStreams)
 		n, err := countLogStreams(ctx, kubectlPath, kubeconfigPaths, ns, kctx, selector)
 		switch {
 		case err != nil:
@@ -256,15 +258,13 @@ func workloadLogArgs(ctx context.Context, kubectlPath, kubeconfigPaths, ns, kind
 		case n > ui.ConfigLogMaxStreams:
 			return nil, fmt.Errorf("%s/%s has %d log streams (pods x containers), over the limit of %d (log_viewer.max_streams): open a single pod's logs instead",
 				strings.ToLower(kind), name, n, ui.ConfigLogMaxStreams)
-		default:
-			maxRequests = max(maxRequests, n)
 		}
 	}
 	return workloadLogBaseArgs(kind, name, selector, ns, kctx, maxRequests), nil
 }
 
 // minWorkloadLogStreams is the --max-log-requests value used before this
-// count existed, kept as the floor so small workloads see no change.
+// count existed, kept so snapshots and small ceilings see no change.
 const minWorkloadLogStreams = 20
 
 // countLogStreams returns how many log streams `kubectl logs --all-containers`
@@ -329,36 +329,24 @@ func kubectlGetPodSelector(ctx context.Context, kubectlPath, kubeconfigPaths, ns
 		return ""
 	}
 
-	var labels map[string]string
-
+	var sel metav1.LabelSelector
 	if kind == "Service" {
 		// Service selector is a plain map.
-		if err := json.Unmarshal(obj.Spec.Selector, &labels); err != nil {
+		if err := json.Unmarshal(obj.Spec.Selector, &sel.MatchLabels); err != nil {
 			logger.Error("Failed to parse service selector", "error", err)
 			return ""
 		}
-	} else {
-		// Deployment/StatefulSet/DaemonSet/Job selector has matchLabels.
-		var sel struct {
-			MatchLabels map[string]string `json:"matchLabels"`
-		}
-		if err := json.Unmarshal(obj.Spec.Selector, &sel); err != nil {
-			logger.Error("Failed to parse selector", "error", err)
-			return ""
-		}
-		labels = sel.MatchLabels
-	}
-
-	if len(labels) == 0 {
+	} else if err := json.Unmarshal(obj.Spec.Selector, &sel); err != nil {
+		logger.Error("Failed to parse selector", "error", err)
 		return ""
 	}
 
-	parts := make([]string, 0, len(labels))
-	for k, v := range labels {
-		parts = append(parts, k+"="+v)
+	parsed, err := metav1.LabelSelectorAsSelector(&sel)
+	if err != nil {
+		logger.Error("Invalid pod selector", "resource", resourceRef, "error", err)
+		return ""
 	}
-	sort.Strings(parts)
-	return strings.Join(parts, ",")
+	return parsed.String()
 }
 
 // matchesContainerFilter checks whether a prefixed log line belongs to one of
