@@ -447,6 +447,9 @@ func helpHintKey(kb ui.Keybindings) string {
 // Only the LEFT half of the bar swaps. The chip group keeps rendering under
 // the panel, which covers rows, not the bar.
 func (m Model) leaderOrExplorerHints() []ui.HintEntry {
+	if m.paneResize.mode {
+		return paneResizeHints
+	}
 	if m.pendingG && m.whichKey.shown {
 		return m.whichKeyPopupHints(m.frameWhichKeyCells(m.whichKeyCells))
 	}

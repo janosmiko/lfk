@@ -55,6 +55,13 @@ func isMousePress(msg tea.MouseMsg) bool {
 }
 
 func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
+	// A click can change level, tab, or start a drag that rebuilds the resize
+	// state, so finish keyboard resizing first.
+	if m.paneResize.mode && isMousePress(msg) {
+		m, saveCmd := m.exitPaneResizeMode()
+		next, cmd := m.handleMouse(msg)
+		return next, tea.Batch(saveCmd, cmd)
+	}
 	mouse := msg.Mouse()
 	// Runs before the mode and overlay early returns so a release always ends a drag.
 	next, dragCmd, dragHandled := m.handlePaneDrag(msg, mouse)

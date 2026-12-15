@@ -113,6 +113,7 @@ func explorerHelpSections(kb Keybindings) []helpSection {
 				{kb.TogglePreview, "Toggle details / YAML preview"},
 				{kb.TogglePreviewLogs, "Toggle live-log preview pane"},
 				{kb.Fullscreen, "Cycle layout: sidebar, fullscreen, restore"},
+				{kb.PaneResizeMode, "Resize panes (h/l, H/L, = reset, esc)"},
 				{kb.ResourceMap, "Toggle resource relationship map"},
 				{kb.ColumnToggle, "Show / hide and reorder columns (dashboard: pinned summaries)"},
 				{kb.MetricsSparkCycle, "Cycle CPU/MEM columns: numeric or sparkline"},

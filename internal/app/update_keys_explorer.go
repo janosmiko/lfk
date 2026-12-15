@@ -15,6 +15,10 @@ func (m Model) handleExplorerKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, scheduleKonamiClear()
 	}
 
+	if mdl, cmd, handled := m.handlePaneResizeEntry(msg); handled {
+		return mdl, cmd
+	}
+
 	// While the g prefix is armed, handleGotoChord consumes every key except a
 	// second "g" (which falls through to the gg jump-top handler below).
 	if m.pendingG {

@@ -45,6 +45,16 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.handleSearchKey(msg)
 	}
 
+	if m.paneResize.mode {
+		if m.mode == modeExplorer {
+			return m.handlePaneResizeKey(msg)
+		}
+		// Something left the explorer under the mode: save, then let the key through.
+		m, saveCmd := m.exitPaneResizeMode()
+		next, cmd := m.handleKey(msg)
+		return next, tea.Batch(saveCmd, cmd)
+	}
+
 	// Mouse-capture toggle works in every navigable mode (explorer and the
 	// fullscreen viewers) so the user can release capture to select text
 	// from a YAML/log/describe preview, not just the explorer.
