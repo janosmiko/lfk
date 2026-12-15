@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.19.26](https://github.com/janosmiko/lfk/compare/v0.19.25...v0.19.26) (2026-12-15)
+
+
+### Features
+
+* add keyboard pane resize mode ([#983](https://github.com/janosmiko/lfk/issues/983)) ([a5c4703](https://github.com/janosmiko/lfk/commit/a5c4703784256c0f8377a28a3844c6c29537038f))
+
+
+### Bug Fixes
+
+* stream workload logs in the live-log preview ([#982](https://github.com/janosmiko/lfk/issues/982)) ([daa7e0f](https://github.com/janosmiko/lfk/commit/daa7e0f74476578f1e8f198a978b627c60f84f9a))
+
 ## [0.19.25](https://github.com/janosmiko/lfk/compare/v0.19.24...v0.19.25) (2026-12-14)
 
 
