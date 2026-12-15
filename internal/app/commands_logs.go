@@ -136,7 +136,7 @@ func (m *Model) startLogStream() tea.Cmd {
 		switch {
 		case isWorkloadLogKind(kind):
 			var err error
-			if args, err = workloadLogArgs(ctx, kubectlPath, kubeconfigPaths, ns, kind, name, m.kubectlContext(kctx)); err != nil {
+			if args, err = workloadLogArgs(ctx, kubectlPath, kubeconfigPaths, ns, kind, name, m.kubectlContext(kctx), !logPrevious); err != nil {
 				select {
 				case ch <- cronJobSentinelLine(name, err):
 				case <-ctx.Done():
@@ -234,7 +234,7 @@ func isWorkloadLogKind(kind string) bool {
 
 // workloadLogArgs runs kubectl to resolve the pod selector, so call it off the
 // UI goroutine. Only the CronJob lookup returns an error.
-func workloadLogArgs(ctx context.Context, kubectlPath, kubeconfigPaths, ns, kind, name, kctx string) ([]string, error) {
+func workloadLogArgs(ctx context.Context, kubectlPath, kubeconfigPaths, ns, kind, name, kctx string, follow bool) ([]string, error) {
 	var selector string
 	if kind == "CronJob" {
 		s, err := resolveCronJobPodSelector(ctx, kubectlPath, kubeconfigPaths, ns, name, kctx)
@@ -245,7 +245,47 @@ func workloadLogArgs(ctx context.Context, kubectlPath, kubeconfigPaths, ns, kind
 	} else {
 		selector = kubectlGetPodSelector(ctx, kubectlPath, kubeconfigPaths, ns, kind, name, kctx)
 	}
-	return workloadLogBaseArgs(kind, name, selector, ns, kctx), nil
+	maxRequests := minWorkloadLogStreams
+	// kubectl refuses to follow more streams than --max-log-requests allows,
+	// and counts one per container of every matched pod.
+	if follow && selector != "" {
+		n, err := countLogStreams(ctx, kubectlPath, kubeconfigPaths, ns, kctx, selector)
+		switch {
+		case err != nil:
+			logger.Warn("Counting workload log streams failed", "selector", selector, "error", err)
+		case n > maxWorkloadLogStreams:
+			return nil, fmt.Errorf("%s/%s has %d log streams (pods x containers), over the limit of %d: open a single pod's logs instead",
+				strings.ToLower(kind), name, n, maxWorkloadLogStreams)
+		default:
+			maxRequests = max(maxRequests, n)
+		}
+	}
+	return workloadLogBaseArgs(kind, name, selector, ns, kctx, maxRequests), nil
+}
+
+const (
+	minWorkloadLogStreams = 20
+	// maxWorkloadLogStreams caps concurrent follows so a large DaemonSet does
+	// not open hundreds of streams through the API server.
+	maxWorkloadLogStreams = 100
+)
+
+// countLogStreams returns how many log streams `kubectl logs --all-containers`
+// opens for selector: one per init, regular, and ephemeral container.
+func countLogStreams(ctx context.Context, kubectlPath, kubeconfigPaths, ns, kctx, selector string) (int, error) {
+	getArgs := []string{
+		"get", "pods", "-l", selector, "-n", ns, "--context", kctx, "-o",
+		`jsonpath={range .items[*]}{.spec.initContainers[*].name} {.spec.containers[*].name} {.spec.ephemeralContainers[*].name}{"\n"}{end}`,
+	}
+	cmd := exec.CommandContext(ctx, kubectlPath, k8s.DemoKubectlArgs(getArgs)...)
+	cmd.Env = append(os.Environ(), "KUBECONFIG="+kubeconfigPaths)
+	logExecCmd("Running kubectl command", cmd)
+	out, err := runKubectlJSON(cmd)
+	if err != nil {
+		return 0, err
+	}
+	// Container names are DNS labels, so they never contain spaces.
+	return len(strings.Fields(string(out))), nil
 }
 
 // kubectlGetPodSelector runs kubectl to extract the pod selector labels for a

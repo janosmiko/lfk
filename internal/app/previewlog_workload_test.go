@@ -83,14 +83,14 @@ func TestWorkloadPreviewOnlyRealLogLinesResetReconnect(t *testing.T) {
 
 func TestWorkloadLogBaseArgs(t *testing.T) {
 	t.Run("selector follows every pod", func(t *testing.T) {
-		got := workloadLogBaseArgs("Deployment", "web", "app=web", "ns", "kctx")
+		got := workloadLogBaseArgs("Deployment", "web", "app=web", "ns", "kctx", 20)
 		assert.Equal(t, []string{
 			"logs", "-l", "app=web", "--all-containers=true", "--prefix",
 			"--max-log-requests=20", "--ignore-errors", "-n", "ns", "--context", "kctx",
 		}, got)
 	})
 	t.Run("no selector falls back to kind/name", func(t *testing.T) {
-		got := workloadLogBaseArgs("StatefulSet", "db", "", "ns", "kctx")
+		got := workloadLogBaseArgs("StatefulSet", "db", "", "ns", "kctx", 20)
 		assert.Equal(t, "statefulset/db", got[1])
 	})
 }

@@ -207,7 +207,7 @@ func (m Model) startPreviewLogStream(ref podRef, reconnect bool) (Model, tea.Cmd
 
 		if ref.kind != "" {
 			var err error
-			if args, err = workloadLogArgs(ctx, kubectlPath, kubeconfigPaths, ref.namespace, ref.kind, ref.name, kctx); err != nil {
+			if args, err = workloadLogArgs(ctx, kubectlPath, kubeconfigPaths, ref.namespace, ref.kind, ref.name, kctx, true); err != nil {
 				select {
 				case ch <- fmt.Sprintf("[error] %v", err):
 				case <-ctx.Done():

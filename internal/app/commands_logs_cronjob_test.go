@@ -102,7 +102,7 @@ func TestWorkloadLogArgs_CancelStopsSelectorLookup(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 			defer cancel()
 			start := time.Now()
-			_, _ = workloadLogArgs(ctx, "kubectl", "", "default", kind, "web", "test-ctx")
+			_, _ = workloadLogArgs(ctx, "kubectl", "", "default", kind, "web", "test-ctx", true)
 			assert.Less(t, time.Since(start), 5*time.Second)
 		})
 	}
