@@ -103,6 +103,23 @@ func TestWorkloadPreviewRetryKeepsInitialTailUntilFirstPodLine(t *testing.T) {
 	assert.Equal(t, initial, m.previewLogTail(false), "a fresh start always fetches the backlog")
 }
 
+// The cache restores a workload's buffer, so it must also restore whether
+// that buffer already holds the backlog, or the resume fetches it twice.
+func TestPreviewLogCacheRestoresStarted(t *testing.T) {
+	for _, started := range []bool{true, false} {
+		m := baseModelWithFakeClient()
+		m.previewLog.podKey = "ctx/ns/deployment/a"
+		m.previewLog.workload = true
+		m.previewLog.lines = []string{"[pod/a-1/app] line"}
+		m.previewLog.started = started
+		m.cachePreviewLog()
+
+		m.previewLog.started = !started
+		assert.True(t, m.restorePreviewLogFromCache("ctx/ns/deployment/a"))
+		assert.Equal(t, started, m.previewLog.started)
+	}
+}
+
 func TestPodPreviewReconnectFetchesOnlyNewLines(t *testing.T) {
 	m := baseModelWithFakeClient()
 	assert.Equal(t, 0, m.previewLogTail(true))

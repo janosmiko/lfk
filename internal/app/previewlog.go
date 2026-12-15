@@ -54,6 +54,7 @@ type previewLogCacheEntry struct {
 	fromBottom     int
 	hasMoreHistory bool
 	historyTail    int
+	started        bool
 }
 
 type previewLogState struct {
@@ -498,6 +499,7 @@ func (m *Model) cachePreviewLog() {
 		fromBottom:     m.previewLog.fromBottom,
 		hasMoreHistory: m.previewLog.hasMoreHistory,
 		historyTail:    m.previewLog.historyTail,
+		started:        m.previewLog.started,
 	}
 
 	// Evict the oldest entry when over cap.
@@ -525,6 +527,7 @@ func (m *Model) restorePreviewLogFromCache(podKey string) bool {
 	m.previewLog.fromBottom = entry.fromBottom
 	m.previewLog.hasMoreHistory = entry.hasMoreHistory
 	m.previewLog.historyTail = entry.historyTail
+	m.previewLog.started = entry.started
 	// Bump LRU recency.
 	m.previewLogCacheOrder = removeCacheOrderKey(m.previewLogCacheOrder, podKey)
 	m.previewLogCacheOrder = append(m.previewLogCacheOrder, podKey)
