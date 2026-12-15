@@ -136,7 +136,7 @@ func (m *Model) startLogStream() tea.Cmd {
 		switch {
 		case isWorkloadLogKind(kind):
 			var err error
-			if args, err = workloadLogArgs(kubectlPath, kubeconfigPaths, ns, kind, name, m.kubectlContext(kctx)); err != nil {
+			if args, err = workloadLogArgs(ctx, kubectlPath, kubeconfigPaths, ns, kind, name, m.kubectlContext(kctx)); err != nil {
 				select {
 				case ch <- cronJobSentinelLine(name, err):
 				case <-ctx.Done():
@@ -234,16 +234,16 @@ func isWorkloadLogKind(kind string) bool {
 
 // workloadLogArgs runs kubectl to resolve the pod selector, so call it off the
 // UI goroutine. Only the CronJob lookup returns an error.
-func workloadLogArgs(kubectlPath, kubeconfigPaths, ns, kind, name, kctx string) ([]string, error) {
+func workloadLogArgs(ctx context.Context, kubectlPath, kubeconfigPaths, ns, kind, name, kctx string) ([]string, error) {
 	var selector string
 	if kind == "CronJob" {
-		s, err := resolveCronJobPodSelector(kubectlPath, kubeconfigPaths, ns, name, kctx)
+		s, err := resolveCronJobPodSelector(ctx, kubectlPath, kubeconfigPaths, ns, name, kctx)
 		if err != nil {
 			return nil, err
 		}
 		selector = s
 	} else {
-		selector = kubectlGetPodSelector(kubectlPath, kubeconfigPaths, ns, kind, name, kctx)
+		selector = kubectlGetPodSelector(ctx, kubectlPath, kubeconfigPaths, ns, kind, name, kctx)
 	}
 	return workloadLogBaseArgs(kind, name, selector, ns, kctx), nil
 }
@@ -257,7 +257,7 @@ func workloadLogArgs(kubectlPath, kubeconfigPaths, ns, kind, name, kctx string) 
 // recognise), not lfk's potentially disambiguated display name. Callers in
 // the app package should use Model.kubectlContext to translate before
 // invoking this helper.
-func kubectlGetPodSelector(kubectlPath, kubeconfigPaths, ns, kind, name, kctx string) string {
+func kubectlGetPodSelector(ctx context.Context, kubectlPath, kubeconfigPaths, ns, kind, name, kctx string) string {
 	// For CronJobs there's no direct pod selector.
 	if kind == "CronJob" {
 		return ""
@@ -271,8 +271,9 @@ func kubectlGetPodSelector(kubectlPath, kubeconfigPaths, ns, kind, name, kctx st
 		"-o", "json",
 	}
 
-	cmd := exec.Command(kubectlPath, k8s.DemoKubectlArgs(getArgs)...)
+	cmd := exec.CommandContext(ctx, kubectlPath, k8s.DemoKubectlArgs(getArgs)...)
 	cmd.Env = append(os.Environ(), "KUBECONFIG="+kubeconfigPaths)
+	cmd.WaitDelay = selectorLookupWaitDelay
 	logExecCmd("Running kubectl command", cmd)
 	out, err := cmd.Output()
 	if err != nil {
@@ -414,7 +415,7 @@ func (m *Model) fetchOlderLogs() tea.Cmd {
 		var args []string //nolint:prealloc
 		switch kind {
 		case "CronJob":
-			selector, err := resolveCronJobPodSelector(kubectlPath, kubeconfigPaths, ns, name, m.kubectlContext(kctx))
+			selector, err := resolveCronJobPodSelector(ctx, kubectlPath, kubeconfigPaths, ns, name, m.kubectlContext(kctx))
 			if err != nil {
 				return logHistoryMsg{err: err, prevTotal: prevTotal}
 			}
@@ -423,7 +424,7 @@ func (m *Model) fetchOlderLogs() tea.Cmd {
 				"--max-log-requests=20", "-n", ns, "--context", m.kubectlContext(kctx),
 			}
 		case "Deployment", "StatefulSet", "DaemonSet", "Job", "Service":
-			selector := kubectlGetPodSelector(kubectlPath, kubeconfigPaths, ns, kind, name, m.kubectlContext(kctx))
+			selector := kubectlGetPodSelector(ctx, kubectlPath, kubeconfigPaths, ns, kind, name, m.kubectlContext(kctx))
 			if selector != "" {
 				args = []string{
 					"logs", "-l", selector, "--all-containers=true", "--prefix",
@@ -546,7 +547,7 @@ func (m *Model) saveAllLogs() tea.Cmd {
 		var args []string
 		switch kind {
 		case "CronJob":
-			selector, err := resolveCronJobPodSelector(kubectlPath, kubeconfigPaths, ns, name, m.kubectlContext(kctx))
+			selector, err := resolveCronJobPodSelector(context.Background(), kubectlPath, kubeconfigPaths, ns, name, m.kubectlContext(kctx))
 			if err != nil {
 				return logSaveAllMsg{err: err}
 			}
@@ -555,7 +556,7 @@ func (m *Model) saveAllLogs() tea.Cmd {
 				"--max-log-requests=20", "--timestamps", "-n", ns, "--context", m.kubectlContext(kctx),
 			}
 		case "Deployment", "StatefulSet", "DaemonSet", "Job", "Service":
-			selector := kubectlGetPodSelector(kubectlPath, kubeconfigPaths, ns, kind, name, m.kubectlContext(kctx))
+			selector := kubectlGetPodSelector(context.Background(), kubectlPath, kubeconfigPaths, ns, kind, name, m.kubectlContext(kctx))
 			if selector != "" {
 				args = []string{
 					"logs", "-l", selector, "--all-containers=true", "--prefix",

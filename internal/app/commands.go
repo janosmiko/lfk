@@ -225,13 +225,13 @@ func (m Model) loadPodsForLogAction() tea.Cmd {
 	return func() tea.Msg {
 		var selector string
 		if kind == "CronJob" {
-			resolved, err := resolveCronJobPodSelector(kubectlPath, kubeconfigPaths, ns, name, m.kubectlContext(kctx))
+			resolved, err := resolveCronJobPodSelector(context.Background(), kubectlPath, kubeconfigPaths, ns, name, m.kubectlContext(kctx))
 			if err != nil {
 				return podLogSelectMsg{err: err}
 			}
 			selector = resolved
 		} else {
-			selector = kubectlGetPodSelector(kubectlPath, kubeconfigPaths, ns, kind, name, m.kubectlContext(kctx))
+			selector = kubectlGetPodSelector(context.Background(), kubectlPath, kubeconfigPaths, ns, kind, name, m.kubectlContext(kctx))
 			if selector == "" {
 				return podLogSelectMsg{err: fmt.Errorf("could not determine pod selector for %s/%s", kind, name)}
 			}

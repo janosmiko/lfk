@@ -59,7 +59,7 @@ func TestPreviewLogPodLabelForWorkload(t *testing.T) {
 func TestStartPreviewLogStreamWorkloadDisablesHistory(t *testing.T) {
 	m := baseModelWithFakeClient()
 	m, _ = m.startPreviewLogStream(podRef{context: "ctx", namespace: "ns", name: "web", kind: "Deployment"}, false)
-	m.cancelPreviewLogStream()
+	defer m.cancelPreviewLogStream()
 	assert.False(t, m.previewLog.hasMoreHistory)
 }
 

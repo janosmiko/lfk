@@ -12,7 +12,7 @@ import (
 
 func TestCov80KubectlGetPodSelectorCronJob(t *testing.T) {
 	// CronJob always returns empty.
-	result := kubectlGetPodSelector("/usr/bin/kubectl", "/dev/null", "default", "CronJob", "my-cron", "test-ctx")
+	result := kubectlGetPodSelector(t.Context(), "/usr/bin/kubectl", "/dev/null", "default", "CronJob", "my-cron", "test-ctx")
 	assert.Empty(t, result)
 }
 
