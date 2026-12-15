@@ -68,6 +68,7 @@ type previewLogState struct {
 	// autoReconnectAttempt there, because a workload with no pods prints a
 	// kubectl notice and exits, and that notice must not count as healthy.
 	workload bool
+	started  bool // a line that resets autoReconnectAttempt arrived since the fresh start
 	// fromBottom is the scroll offset for the preview pane.
 	// 0 = auto-follow (show newest). N = show N rows up from the bottom.
 	// K scrolls back (fromBottom++), J scrolls forward (fromBottom--).
@@ -173,21 +174,15 @@ func (m Model) startPreviewLogStream(ref podRef, reconnect bool) (Model, tea.Cmd
 
 	kubeconfigPaths := m.client.KubeconfigPathForContext(ref.context)
 
-	// --tail=0 on reconnect/resume: a terminated pod yields nothing, so the
-	// attempt counter increments to max and stops without re-dumping history.
-	// Fresh starts use the visible pane height as the initial tail so the pane
-	// fills on first open rather than fetching an arbitrary fixed count.
 	initialTail := m.previewLogViewportHeight()
-	tail := initialTail
-	if reconnect {
-		tail = 0
-	}
+	tail := m.previewLogTail(reconnect)
 
 	// Set history state for fresh starts only. On reconnect the existing state
 	// is preserved (the user may already have scrolled back into loaded history).
 	// The history merge expects one pod's lines in order, so a workload stream,
 	// which interleaves its pods, gets no lazy history.
 	if !reconnect {
+		m.previewLog.started = false
 		m.previewLog.hasMoreHistory = ref.kind == ""
 		m.previewLog.loadingHistory = false
 		m.previewLog.historyTail = initialTail
@@ -318,7 +313,8 @@ func (m Model) updatePreviewLogLine(msg previewLogLineMsg) (tea.Model, tea.Cmd) 
 	}
 
 	// A line arrived — reset the reconnect backoff counter.
-	if m.previewLog.autoReconnectAttempt > 0 && (!m.previewLog.workload || strings.HasPrefix(msg.line, "[pod/")) {
+	if !m.previewLog.workload || strings.HasPrefix(msg.line, "[pod/") {
+		m.previewLog.started = true
 		m.previewLog.autoReconnectAttempt = 0
 	}
 	// Keep a scrolled-back view anchored to the content the user is reading.
@@ -332,6 +328,16 @@ func (m Model) updatePreviewLogLine(msg previewLogLineMsg) (tea.Model, tea.Cmd) 
 	}
 	m.appendPreviewLogLine(msg.line)
 	return m, m.waitForPreviewLogLine()
+}
+
+// previewLogTail is 0 on reconnect so history is not dumped again. A workload
+// retry before its first pod line never fetched the backlog, so it keeps the
+// initial tail.
+func (m Model) previewLogTail(reconnect bool) int {
+	if reconnect && (!m.previewLog.workload || m.previewLog.started) {
+		return 0
+	}
+	return m.previewLogViewportHeight()
 }
 
 // schedulePreviewLogRestart returns a tea.Cmd that waits for

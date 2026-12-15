@@ -81,6 +81,33 @@ func TestWorkloadPreviewOnlyRealLogLinesResetReconnect(t *testing.T) {
 	assert.Equal(t, 0, m.previewLog.autoReconnectAttempt, "a real pod line resets the counter")
 }
 
+// A failed selector lookup ends the first attempt before kubectl starts. The
+// retry must still fetch the backlog, or the preview opens empty.
+func TestWorkloadPreviewRetryKeepsInitialTailUntilFirstPodLine(t *testing.T) {
+	ch := make(chan string)
+	m := baseModelWithFakeClient()
+	m.previewLog.ch = ch
+	m.previewLog.workload = true
+	initial := m.previewLogViewportHeight()
+	assert.Positive(t, initial)
+
+	assert.Equal(t, initial, m.previewLogTail(true), "no pod line yet: retry keeps the initial tail")
+
+	mm, _ := m.updatePreviewLogLine(previewLogLineMsg{line: "[error] could not determine the pod selector", ch: ch})
+	m = mm.(Model)
+	assert.Equal(t, initial, m.previewLogTail(true), "an error line is not a started stream")
+
+	mm, _ = m.updatePreviewLogLine(previewLogLineMsg{line: "[pod/web-1/app] 2026-12-15T05:00:00Z ready", ch: ch})
+	m = mm.(Model)
+	assert.Equal(t, 0, m.previewLogTail(true), "after a pod line, reconnects fetch only new lines")
+	assert.Equal(t, initial, m.previewLogTail(false), "a fresh start always fetches the backlog")
+}
+
+func TestPodPreviewReconnectFetchesOnlyNewLines(t *testing.T) {
+	m := baseModelWithFakeClient()
+	assert.Equal(t, 0, m.previewLogTail(true))
+}
+
 func TestWorkloadLogBaseArgs(t *testing.T) {
 	t.Run("selector follows every pod", func(t *testing.T) {
 		got := workloadLogBaseArgs("Deployment", "web", "app=web", "ns", "kctx", 20)
