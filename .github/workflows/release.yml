@@ -114,11 +114,8 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Install govulncheck
-        run: go install golang.org/x/vuln/cmd/govulncheck@v1.3.0
-
       - name: Run govulncheck
-        run: govulncheck ./...
+        run: go tool govulncheck ./...
 
   release:
     needs: [build-and-test, lint, govulncheck, verify-flake-version, verify-flake-build]

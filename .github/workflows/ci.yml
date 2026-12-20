@@ -77,11 +77,8 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Install govulncheck
-        run: go install golang.org/x/vuln/cmd/govulncheck@v1.3.0
-
       - name: Run govulncheck
-        run: govulncheck ./...
+        run: go tool govulncheck ./...
 
   # A dependency bump changes go.sum and invalidates the flake's vendorHash.
   # Failing the PR here keeps a stale hash out of main and out of every
