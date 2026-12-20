@@ -158,7 +158,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends mono-devel
           mkdir -p /opt/chocolatey
-          wget -q -O - "https://github.com/chocolatey/choco/releases/download/${CHOCOLATEY_VERSION}/chocolatey.v${CHOCOLATEY_VERSION}.tar.gz" | tar -xz -C /opt/chocolatey
+          curl -fsSL --proto '=https' --proto-redir '=https' "https://github.com/chocolatey/choco/releases/download/${CHOCOLATEY_VERSION}/chocolatey.v${CHOCOLATEY_VERSION}.tar.gz" | tar -xz -C /opt/chocolatey
           # choco push is best-effort: when a release is still pending in the
           # Chocolatey moderation queue, `choco push` exits non-zero even though
           # the package was submitted. Wrap it so push failures warn but do not
@@ -178,16 +178,21 @@ jobs:
           choco --version
 
       # GoReleaser's publishers: block invokes the `cloudsmith` CLI to push
-      # .deb and .rpm artifacts to cloudsmith.io/janosmiko/lfk. We use
-      # `pip install --user` (not pipx) because pipx on the GitHub-hosted
-      # runner image resolved its bin dir relative to the workspace and
-      # left an `opt/` directory in the checkout, which dirtied the
-      # working tree and made GoReleaser refuse to run.
+      # .deb and .rpm artifacts to cloudsmith.io/janosmiko/lfk. Install it
+      # outside the checkout: files left in the working tree make GoReleaser
+      # refuse to run. Bump the version and checksum together.
       - name: Install Cloudsmith CLI
+        env:
+          CLOUDSMITH_CLI_VERSION: 1.32.3
+          CLOUDSMITH_CLI_SHA256: fff38310e4935368cb87ca2e09c71b4a820ee7ba7af1174999b790715c5a54f8
         run: |
-          python3 -m pip install --user --quiet cloudsmith-cli
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          "$HOME/.local/bin/cloudsmith" --version
+          archive="$RUNNER_TEMP/cloudsmith.tar.gz"
+          curl -fsSL --proto '=https' --proto-redir '=https' -o "$archive" \
+            "https://github.com/cloudsmith-io/cloudsmith-cli/releases/download/v${CLOUDSMITH_CLI_VERSION}/cloudsmith-${CLOUDSMITH_CLI_VERSION}-linux-x86_64-gnu.tar.gz"
+          echo "${CLOUDSMITH_CLI_SHA256}  ${archive}" | sha256sum -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/cloudsmith" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/cloudsmith/cloudsmith" --version
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
