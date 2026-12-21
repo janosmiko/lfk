@@ -1,6 +1,7 @@
 package k8s
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -173,7 +174,7 @@ func TestHTTPRouteParents(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, httpRouteParents(map[string]any{"parentRefs": tc.refs}, "apps"))
+			assert.Equal(t, tc.want, httpRouteParents(map[string]any{"parentRefs": tc.refs}, nil, "apps"))
 		})
 	}
 }
@@ -265,6 +266,57 @@ func TestHTTPRouteURL_MultipleParents(t *testing.T) {
 	}
 }
 
+func TestPopulateHTTPRoute_SkipsRejectedParents(t *testing.T) {
+	plain := map[string]any{"name": "plain"}
+	secure := map[string]any{"name": "secure", "namespace": "infra"}
+	parentStatus := func(ref map[string]any, accepted string) any {
+		return map[string]any{"parentRef": ref, "conditions": []any{
+			map[string]any{"type": "ResolvedRefs", "status": "True"},
+			map[string]any{"type": "Accepted", "status": accepted},
+		}}
+	}
+	tests := []struct {
+		name   string
+		refs   []any
+		status []any
+		want   string
+	}{
+		{"rejected parent is skipped", []any{plain, secure}, []any{parentStatus(plain, "True"), parentStatus(secure, "False")}, "apps|plain||0"},
+		{"status spells out the route namespace", []any{plain, secure}, []any{parentStatus(map[string]any{"name": "plain", "namespace": "apps"}, "False")}, "infra|secure||0"},
+		{"another section is rejected", []any{plain, secure}, []any{parentStatus(map[string]any{"name": "plain", "sectionName": "web"}, "False")}, "apps|plain||0,infra|secure||0"},
+		{"accepted by one of two controllers", []any{plain, secure}, []any{parentStatus(plain, "False"), parentStatus(plain, "True")}, "apps|plain||0,infra|secure||0"},
+		{"rejected by the second of two controllers", []any{plain, secure}, []any{parentStatus(plain, "True"), parentStatus(plain, "False")}, "apps|plain||0,infra|secure||0"},
+		{"unknown is not a rejection", []any{plain, secure}, []any{parentStatus(plain, "Unknown")}, "apps|plain||0,infra|secure||0"},
+		{"only parent is rejected", []any{plain}, []any{parentStatus(plain, "False")}, "apps|plain||0"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			ti := model.Item{}
+			populateResourceDetails(&ti, map[string]any{
+				"apiVersion": "gateway.networking.k8s.io/v1",
+				"metadata":   map[string]any{"namespace": "apps"},
+				"spec":       map[string]any{"parentRefs": tc.refs},
+				"status":     map[string]any{"parents": tc.status},
+			}, "HTTPRoute")
+			assert.Equal(t, tc.want, columnsToMap(ti.Columns)[RouteParentColumn])
+		})
+	}
+}
+
+func TestHTTPRouteURL_StopsAtFirstHTTPS(t *testing.T) {
+	gw := gwObj([]any{listener("web", "HTTPS", "", 8443)}, "")
+	gw["kind"] = "Gateway"
+	gw["metadata"] = map[string]any{"name": "gw", "namespace": "apps"}
+	dyn := newFakeDynClient()
+	_, err := dyn.Resource(gatewayGVR).Namespace("apps").Create(t.Context(), &unstructured.Unstructured{Object: gw}, metav1.CreateOptions{})
+	require.NoError(t, err)
+	dyn.ClearActions()
+
+	got := newFakeClient(nil, dyn).HTTPRouteURL(t.Context(), "ctx", "a.x.com", "", "apps|gw||0,apps|other||0")
+	assert.Equal(t, "https://a.x.com:8443", got)
+	assert.Len(t, dyn.Actions(), 1)
+}
+
 func TestHTTPRouteURL_FetchesEachGatewayOnce(t *testing.T) {
 	dyn := newFakeDynClient()
 	for ns, l := range map[string]any{
@@ -340,7 +392,7 @@ func TestResolveHTTPRouteURL_HostlessListener(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, resolveHTTPRouteURL([]routeParent{{gateway: tc.gw}}, tc.host, "/api"))
+			assert.Equal(t, tc.want, resolveHTTPRouteURL(slices.Values([]routeParent{{gateway: tc.gw}}), tc.host, "/api"))
 		})
 	}
 }
@@ -377,7 +429,7 @@ func TestResolveHTTPRouteURL(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, resolveHTTPRouteURL([]routeParent{{gateway: tc.gw, section: tc.section}}, tc.host, tc.path))
+			assert.Equal(t, tc.want, resolveHTTPRouteURL(slices.Values([]routeParent{{gateway: tc.gw, section: tc.section}}), tc.host, tc.path))
 		})
 	}
 }
@@ -401,7 +453,7 @@ func TestResolveHTTPRouteURL_SectionAndPort(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, resolveHTTPRouteURL([]routeParent{{gw, tc.section, tc.port}}, "a.x.com", ""))
+			assert.Equal(t, tc.want, resolveHTTPRouteURL(slices.Values([]routeParent{{gw, tc.section, tc.port}}), "a.x.com", ""))
 		})
 	}
 }
