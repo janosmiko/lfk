@@ -35,7 +35,7 @@
 
             src = ./.;
 
-            vendorHash = "sha256-7NQ5onwz2M+iFJhWE+MZXpeNy4hSaKzgHuh/X05Sy/0=";
+            vendorHash = "sha256-TKQs8FjMYOq4vZvZU5gLMh3ArZt+QOrz0oeqoKRkFY8=";
 
             subPackages = [ "." ];
 
