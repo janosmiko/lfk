@@ -96,13 +96,7 @@ func stackedMetricBar(segments []struct {
 }
 
 func percentMetricBar(used, total int64, width int) metricBar {
-	b := metricBar{classic: renderBar(used, total, width), width: width, suffix: "  N/A"}
-	if total > 0 {
-		filled, style, pct := barFill(used, total, width)
-		b.cells = []barCell{{n: filled, style: style}}
-		b.suffix = " " + formatBarPct(pct)
-	}
-	return b
+	return percentMetricBarReq(used, 0, total, width)
 }
 
 // inline reports false when any label cannot fit its region or colors are

@@ -59,6 +59,7 @@ type dashboardData struct {
 	totalMemAlloc   int64
 	nodeMetricsErr  error
 	pinnedSummaries []pinnedSummaryResult
+	nodeReqs        map[string]resourceRequests // pod requests per node name; nil until pods load
 
 	// cpuSeries and memSeries hold cluster-wide usage history for the
 	// CLUSTER RESOURCES sparklines. Empty in numeric mode.

@@ -1,0 +1,75 @@
+package app
+
+import (
+	"strings"
+	"testing"
+
+	"charm.land/lipgloss/v2"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func reqData() dashboardData {
+	return dashboardData{
+		nodes: []nodeInfo{{name: "n1", cpuUsed: 1000, cpuAlloc: 4000, memUsed: 1024 * mi, memAlloc: 4096 * mi}},
+		// cluster used 26% of CPU, requested 67%
+		totalCPUUsed: 1040, totalCPUAlloc: 4000,
+		totalMemUsed: 1024 * mi, totalMemAlloc: 4096 * mi,
+		nodeReqs: map[string]resourceRequests{"n1": {2680, 2048 * mi}},
+	}
+}
+
+func TestMergeDashboardSection_NodeReqs(t *testing.T) {
+	acc := dashboardData{}
+	reqs := map[string]resourceRequests{"n1": {1, 2}}
+	mergeDashboardSection(&acc, dashboardData{nodeReqs: reqs})
+	assert.Equal(t, reqs, acc.nodeReqs)
+
+	mergeDashboardSection(&acc, dashboardData{nsCount: 3})
+	assert.Equal(t, reqs, acc.nodeReqs, "nil partial must not clobber")
+}
+
+func TestDashboardResourcesSection_ShowsRequests(t *testing.T) {
+	w := dashboardWidths{bar: 30, node: 10, sep: 60, label: 6, content: 90}
+	lines := dashboardResourcesSection(nil, reqData(), w, false)
+	joined := stripANSI(strings.Join(lines, "\n"))
+	assert.Contains(t, joined, "used 26% req 67%")
+}
+
+func TestDashboardResourcesSection_NilReqsUnchanged(t *testing.T) {
+	d := reqData()
+	d.nodeReqs = nil
+	w := dashboardWidths{bar: 30, node: 10, sep: 60, label: 6, content: 90}
+	joined := stripANSI(strings.Join(dashboardResourcesSection(nil, d, w, false), "\n"))
+	assert.NotContains(t, joined, "req")
+}
+
+func TestDashboardResourcesSection_NarrowFits(t *testing.T) {
+	w := dashboardWidths{bar: 40, node: 10, sep: 40, label: 6, content: 50}
+	for _, spark := range []bool{false, true} {
+		for _, l := range dashboardResourcesSection(nil, reqData(), w, spark) {
+			assert.LessOrEqual(t, lipgloss.Width(l), w.content)
+		}
+	}
+}
+
+func TestDashboardNodesSection_ShowsRequestShade(t *testing.T) {
+	w := dashboardWidths{bar: 30, node: 10, sep: 60, label: 6, content: 90}
+	joined := stripANSI(strings.Join(dashboardNodesSection(nil, reqData(), w), "\n"))
+	assert.Contains(t, joined, "▒")
+
+	d := reqData()
+	d.nodeReqs = nil
+	joined = stripANSI(strings.Join(dashboardNodesSection(nil, d, w), "\n"))
+	assert.NotContains(t, joined, "▒")
+}
+
+func TestComposeDashboard_WithRequests(t *testing.T) {
+	m := basePush80Model()
+	content, _ := m.composeDashboard(reqData())
+	view := stripANSI(content)
+	require.Contains(t, view, "req 67%")
+	for l := range strings.SplitSeq(content, "\n") {
+		assert.LessOrEqual(t, lipgloss.Width(l), m.dashboardContentWidth(false)+0, l)
+	}
+}
