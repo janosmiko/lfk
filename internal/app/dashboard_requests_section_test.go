@@ -1,12 +1,15 @@
 package app
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
 	"charm.land/lipgloss/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/janosmiko/lfk/internal/ui"
 )
 
 func reqData() dashboardData {
@@ -81,4 +84,24 @@ func TestComposeDashboard_WithRequests(t *testing.T) {
 	for l := range strings.SplitSeq(content, "\n") {
 		assert.LessOrEqual(t, lipgloss.Width(l), m.dashboardContentWidth(false)+0, l)
 	}
+}
+
+func TestDashboardResourcesSection_ZeroRequestsKeepBarWidth(t *testing.T) {
+	d := reqData()
+	d.nodeReqs = map[string]resourceRequests{"n1": {}}
+	w := dashboardWidths{bar: 25, node: 10, sep: 20, label: 5, content: 41}
+	joined := stripANSI(strings.Join(dashboardResourcesSection(nil, d, w, false), "\n"))
+	m := regexp.MustCompile(`\[(.*?)\]`).FindStringSubmatch(joined)
+	require.NotNil(t, m)
+	assert.Equal(t, 25, lipgloss.Width(m[1]), "no suffix is rendered, so no space is reserved")
+}
+
+func TestDashboardResourcesSection_NarrowKeepsShading(t *testing.T) {
+	prev := ui.ConfigNoColor
+	ui.ConfigNoColor = true
+	defer func() { ui.ConfigNoColor = prev }()
+	w := dashboardWidths{bar: 8, node: 10, sep: 20, label: 6, content: 30}
+	joined := stripANSI(strings.Join(dashboardResourcesSection(nil, reqData(), w, false), "\n"))
+	assert.Contains(t, joined, "▒", "shading stays when only the long suffix does not fit")
+	assert.NotContains(t, joined, "used")
 }

@@ -56,3 +56,8 @@ func TestPercentMetricBarReq_Suffix(t *testing.T) {
 	plain := percentMetricBarReq(26, 0, 100, 20)
 	assert.Equal(t, percentMetricBar(26, 100, 20).suffix, plain.suffix)
 }
+
+func TestPercentMetricBarReq_SuffixShowsUncappedRequest(t *testing.T) {
+	b := percentMetricBarReq(10, 134, 100, 20)
+	assert.Equal(t, " used 10% req 134%", b.suffix)
+}

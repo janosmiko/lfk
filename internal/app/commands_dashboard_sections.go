@@ -481,18 +481,17 @@ func dashboardResourcesSection(lines []string, data dashboardData, w dashboardWi
 	}
 	lines = append(lines, "")
 	req, hasReq := clusterRequests(data)
-	if barW, fits := reqBarWidth(w); hasReq && fits {
-		w.bar = barW
-	} else {
-		req = resourceRequests{}
+	long := false
+	if barW, fits := reqBarWidth(w); hasReq && fits && (req.cpu > 0 || req.mem > 0) {
+		w.bar, long = barW, true
 	}
 	if data.totalCPUAlloc > 0 {
-		cpuBar := percentMetricBarReq(data.totalCPUUsed, req.cpu, data.totalCPUAlloc, w.bar)
+		cpuBar := percentMetricBarShade(data.totalCPUUsed, req.cpu, data.totalCPUAlloc, w.bar, long)
 		lines = append(lines, dashboardMetricLines("CPU", cpuBar, cpuSummaryStr(data), w)...)
 		lines = appendDashboardSparkline(lines, data.cpuSeries, w, spark)
 	}
 	if data.totalMemAlloc > 0 {
-		memBar := percentMetricBarReq(data.totalMemUsed, req.mem, data.totalMemAlloc, w.bar)
+		memBar := percentMetricBarShade(data.totalMemUsed, req.mem, data.totalMemAlloc, w.bar, long)
 		lines = append(lines, dashboardMetricLines("Mem", memBar, memSummaryStr(data), w)...)
 		lines = appendDashboardSparkline(lines, data.memSeries, w, spark)
 	}
