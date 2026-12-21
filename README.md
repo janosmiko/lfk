@@ -498,7 +498,7 @@ All of them accept pasted text (`Cmd+V` on macOS, `Ctrl+Shift+V` on Linux). A mu
 - Apply a manifest straight from your clipboard with `Ctrl+P`
 - Save the selected resource manifest to a file with `W`
 - Resource stuck in Terminating? `Ctrl+G` searches its finalizers and removes them
-- Open an Ingress host, or an active port-forward's localhost URL, with `Ctrl+O`. On a Service it starts a port forward and opens it
+- Open an Ingress, Gateway, or HTTPRoute host, or an active port-forward's localhost URL, with `Ctrl+O`. On a Service it starts a port forward and opens it
 - Run kubectl without leaving lfk (`:k get pods -o wide`) or any shell command (`:! curl ...`)
 
 ### Cluster work

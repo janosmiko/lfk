@@ -109,6 +109,18 @@ func IsLonghornNode(rt ResourceTypeEntry) bool {
 	return rt.APIGroup == "longhorn.io" && rt.Resource == "nodes"
 }
 
+// IsBrowsableGatewayAPI reports whether the type is a Gateway API Gateway or
+// HTTPRoute. Istio's Gateway shares the Kind, so the group must match.
+func IsBrowsableGatewayAPI(rt ResourceTypeEntry) bool {
+	return rt.APIGroup == "gateway.networking.k8s.io" && (rt.Kind == "Gateway" || rt.Kind == "HTTPRoute")
+}
+
+// ActionsForGatewayAPI is the generic menu plus Open in Browser.
+func ActionsForGatewayAPI() []ActionMenuItem {
+	open := ActionMenuItem{Label: "Open in Browser", Description: "Open first host URL in browser", Key: "o"}
+	return append([]ActionMenuItem{open}, ActionsForKind("")...)
+}
+
 // IsCustomResource reports whether the type comes from a CRD: its group is
 // outside the core Kubernetes set, is not an lfk virtual group, and is not an
 // upstream *.k8s.io group (aggregated APIs such as metrics.k8s.io). The

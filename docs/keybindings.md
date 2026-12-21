@@ -211,7 +211,7 @@ Search supports abbreviated resource type names (e.g., `pvc`, `hpa`, `deploy`).
 | `X` | Force delete (Pod/Job only) | `force_delete` |
 | `S` | Scale resource (Deployment / StatefulSet / ReplicaSet / HPA) | `scale` |
 | `W` | Save resource to file / toggle warnings-only filter (Events view) | `save_resource` |
-| `Ctrl+O` | Open in browser: ingress host, port-forward localhost URL, or (on a Service) start a port forward and open it | `open_browser` |
+| `Ctrl+O` | Open in browser: ingress / Gateway / HTTPRoute host, port-forward localhost URL, or (on a Service) start a port forward and open it | `open_browser` |
 | `i` | Edit labels/annotations | `label_editor` |
 | `a` | Create new resource from template (/ to search) | `create_template` |
 | `d` | Diff two selected resources | `diff` |
@@ -1331,6 +1331,9 @@ The Longhorn Nodes list shows a `REPLICAS` column with the count of replicas sch
 
 ### Ingress actions
 `o` Open in Browser, `v` Describe, `E` Edit, `D` Delete, `b` Debug Pod, `V` Events
+
+### Gateway / HTTPRoute actions
+`o` Open in Browser, `v` Describe, `E` Edit, `D` Delete, `l` Labels / Annotations, `b` Debug Pod, `V` Events, `P` Permissions
 
 ### PVC actions
 `g` Go to Pod, `b` Debug Mount, `B` Debug Pod, `v` Describe, `E` Edit, `D` Delete, `V` Events

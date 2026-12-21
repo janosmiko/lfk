@@ -522,6 +522,18 @@ func (m Model) handleExplorerActionKeyJumpOwner() (tea.Model, tea.Cmd, bool) {
 	return ret, cmd, true
 }
 
+// selectedIsGatewayAPI is false for Istio's same-kind Gateway.
+func (m Model) selectedIsGatewayAPI() bool {
+	switch m.nav.Level {
+	case model.LevelResources:
+		return model.IsBrowsableGatewayAPI(m.nav.ResourceType)
+	case model.LevelOwned:
+		rt, ok := m.resolveOwnedResourceType(m.selectedMiddleItem())
+		return ok && model.IsBrowsableGatewayAPI(rt)
+	}
+	return false
+}
+
 func (m Model) handleExplorerActionKeyOpenBrowser() (tea.Model, tea.Cmd, bool) {
 	kind := m.selectedResourceKind()
 	// Ingresses and port forwards have a directly openable URL. A Service has
@@ -529,13 +541,13 @@ func (m Model) handleExplorerActionKeyOpenBrowser() (tea.Model, tea.Cmd, bool) {
 	// localhost URL once it is ready (the "Port Forward & Open" action, which
 	// is read-only gated in executeAction).
 	var action string
-	switch kind {
-	case "Ingress", "__port_forwards__", "__port_forward_entry__":
+	switch {
+	case kind == "Ingress", kind == "__port_forwards__", kind == "__port_forward_entry__", m.selectedIsGatewayAPI():
 		action = "Open in Browser"
-	case "Service":
+	case kind == "Service":
 		action = "Port Forward & Open"
 	default:
-		m.setStatusMessage("Open in browser is only available for Ingress, Service, and port forwards", true)
+		m.setStatusMessage("Open in browser is only available for Ingress, Gateway, HTTPRoute, Service, and port forwards", true)
 		return m, scheduleStatusClear(), true
 	}
 	sel := m.selectedMiddleItem()
