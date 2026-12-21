@@ -105,3 +105,49 @@ func TestDashboardResourcesSection_NarrowKeepsShading(t *testing.T) {
 	assert.Contains(t, joined, "▒", "shading stays when only the long suffix does not fit")
 	assert.NotContains(t, joined, "used")
 }
+
+func TestDashboardResourcesSection_LargeRequestPercentFits(t *testing.T) {
+	d := reqData()
+	d.totalCPUUsed = 4000
+	d.nodeReqs = map[string]resourceRequests{"n1": {49360, 2048 * mi}} // 1234% of 4000m
+	w := dashboardWidths{bar: 28, node: 10, sep: 20, label: 6, content: 45}
+	lines := dashboardResourcesSection(nil, d, w, false)
+	for _, l := range lines {
+		assert.LessOrEqual(t, lipgloss.Width(l), w.content)
+	}
+	assert.Contains(t, stripANSI(strings.Join(lines, "\n")), "used 100% req 1234%")
+}
+
+func TestDashboardResourcesSection_OneResourceRequested(t *testing.T) {
+	tests := []struct {
+		name         string
+		req          resourceRequests
+		cpuSuf, mem  string
+		cpuNo, memNo bool
+	}{
+		{"cpu only", resourceRequests{2680, 0}, "req 67%", "", false, true},
+		{"mem only", resourceRequests{0, 2048 * mi}, "", "req 50%", true, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d := reqData()
+			d.nodeReqs = map[string]resourceRequests{"n1": tt.req}
+			w := dashboardWidths{bar: 30, node: 10, sep: 20, label: 6, content: 90}
+			var cpuLine, memLine string
+			for _, l := range dashboardResourcesSection(nil, d, w, false) {
+				l = stripANSI(l)
+				if strings.Contains(l, "CPU") {
+					cpuLine = l
+				}
+				if strings.Contains(l, "Mem") {
+					memLine = l
+				}
+			}
+			assert.Equal(t, tt.cpuNo, !strings.Contains(cpuLine, "req"))
+			assert.Equal(t, tt.memNo, !strings.Contains(memLine, "req"))
+			assert.Contains(t, cpuLine+memLine, tt.cpuSuf+tt.mem)
+			assert.LessOrEqual(t, lipgloss.Width(cpuLine), w.content)
+			assert.LessOrEqual(t, lipgloss.Width(memLine), w.content)
+		})
+	}
+}

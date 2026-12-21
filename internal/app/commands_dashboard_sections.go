@@ -482,7 +482,14 @@ func dashboardResourcesSection(lines []string, data dashboardData, w dashboardWi
 	lines = append(lines, "")
 	req, hasReq := clusterRequests(data)
 	long := false
-	if barW, fits := reqBarWidth(w); hasReq && fits && (req.cpu > 0 || req.mem > 0) {
+	sufW := 0
+	if hasReq && req.cpu > 0 && data.totalCPUAlloc > 0 {
+		sufW = lipgloss.Width(reqSuffix(data.totalCPUUsed, req.cpu, data.totalCPUAlloc))
+	}
+	if hasReq && req.mem > 0 && data.totalMemAlloc > 0 {
+		sufW = max(sufW, lipgloss.Width(reqSuffix(data.totalMemUsed, req.mem, data.totalMemAlloc)))
+	}
+	if barW, fits := reqBarWidth(w, sufW); sufW > 0 && fits {
 		w.bar, long = barW, true
 	}
 	if data.totalCPUAlloc > 0 {
