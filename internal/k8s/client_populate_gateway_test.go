@@ -231,6 +231,20 @@ func TestHTTPRouteURL_FromPopulatedColumns(t *testing.T) {
 	}
 }
 
+func TestHTTPRouteURL_V1Beta1Gateway(t *testing.T) {
+	gw := gwObj([]any{listener("alt", "HTTP", "", 8080)}, "")
+	gw["apiVersion"] = "gateway.networking.k8s.io/v1beta1"
+	gw["kind"] = "Gateway"
+	gw["metadata"] = map[string]any{"name": "gw", "namespace": "apps"}
+	dyn := newFakeDynClient()
+	gvr := gatewayGVR.GroupResource().WithVersion("v1beta1")
+	_, err := dyn.Resource(gvr).Namespace("apps").Create(t.Context(), &unstructured.Unstructured{Object: gw}, metav1.CreateOptions{})
+	require.NoError(t, err)
+
+	got := newFakeClient(nil, dyn).HTTPRouteURL(t.Context(), "ctx", "a.x.com", "/p", "apps|gw||0")
+	assert.Equal(t, "http://a.x.com:8080/p", got)
+}
+
 func TestHostMatches(t *testing.T) {
 	tests := []struct {
 		pattern, host string
@@ -298,6 +312,8 @@ func TestResolveHTTPRouteURL(t *testing.T) {
 		{"no match falls back to https", gw, "other.org", "", "", "https://other.org"},
 		{"no host uses listener host", gwObj([]any{listener("a", "HTTPS", "a.example.com", 443)}, ""), "", "/x", "", "https://a.example.com/x"},
 		{"no host uses address", gwObj([]any{listener("a", "HTTP", "", 80)}, "9.9.9.9"), "", "", "", "http://9.9.9.9"},
+		{"address skips a wildcard listener", gwObj([]any{listener("a", "HTTP", "", 80), listener("b", "HTTPS", "*.example.com", 443)}, "9.9.9.9"), "", "", "", "http://9.9.9.9"},
+		{"address with only a wildcard listener", gwObj([]any{listener("b", "HTTPS", "*.example.com", 443)}, "9.9.9.9"), "", "", "", ""},
 		{"no host no address", gwObj([]any{listener("a", "HTTP", "", 80)}, ""), "", "", "", ""},
 		{"section naming a tcp listener falls back", gwObj([]any{listener("t", "TCP", "", 9), listener("w", "HTTP", "", 80)}, ""), "app.example.com", "/p", "t", "https://app.example.com/p"},
 		{"unmatched section falls back", gw, "app.example.com", "", "nope", "https://app.example.com"},

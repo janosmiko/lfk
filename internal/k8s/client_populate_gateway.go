@@ -213,7 +213,10 @@ func routeTarget(l gatewayListener, hosts []string, addr string) string {
 		if isConcreteHost(l.hostname) {
 			return l.hostname
 		}
-		return addr
+		if hostMatches(l.hostname, addr) {
+			return addr
+		}
+		return ""
 	}
 	for _, h := range hosts {
 		if isConcreteHost(h) && hostMatches(l.hostname, h) {
@@ -262,8 +265,13 @@ func (c *Client) HTTPRouteURL(ctx context.Context, kubeCtx, hosts, path, parent 
 	port, _ := strconv.Atoi(parts[3])
 	var gw map[string]any
 	if dyn, err := c.dynamicForContext(kubeCtx); err == nil {
-		if obj, err := dyn.Resource(gatewayGVR).Namespace(parts[0]).Get(ctx, parts[1], metav1.GetOptions{}); err == nil {
-			gw = obj.Object
+		// Older clusters serve Gateways only as v1beta1.
+		for _, version := range []string{gatewayGVR.Version, "v1beta1"} {
+			gvr := gatewayGVR.GroupResource().WithVersion(version)
+			if obj, err := dyn.Resource(gvr).Namespace(parts[0]).Get(ctx, parts[1], metav1.GetOptions{}); err == nil {
+				gw = obj.Object
+				break
+			}
 		}
 	}
 	return ResolveHTTPRouteURL(gw, hosts, path, parts[2], port)
