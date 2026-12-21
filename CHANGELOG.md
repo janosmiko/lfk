@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.28](https://github.com/janosmiko/lfk/compare/v0.19.27...v0.19.28) (2026-12-21)
+
+
+### Features
+
+* open Gateway API gateways and routes in the browser ([#997](https://github.com/janosmiko/lfk/issues/997)) ([e5d62a0](https://github.com/janosmiko/lfk/commit/e5d62a0621284f3f859d14433e8726c449b0aa7d))
+
 ## [0.19.27](https://github.com/janosmiko/lfk/compare/v0.19.26...v0.19.27) (2026-12-21)
 
 
