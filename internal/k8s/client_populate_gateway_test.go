@@ -154,7 +154,7 @@ func TestPopulateGatewayAPI_KeepsGenericColumns(t *testing.T) {
 	}
 }
 
-func TestHTTPRouteParent(t *testing.T) {
+func TestHTTPRouteParents(t *testing.T) {
 	service := map[string]any{"kind": "Service", "group": "", "name": "svc"}
 	tests := []struct {
 		name string
@@ -164,7 +164,7 @@ func TestHTTPRouteParent(t *testing.T) {
 		{"defaults", []any{map[string]any{"name": "gw"}}, "apps|gw||0"},
 		{"explicit kind and group", []any{map[string]any{"kind": "Gateway", "group": "gateway.networking.k8s.io", "name": "gw"}}, "apps|gw||0"},
 		{"section and port", []any{map[string]any{"name": "gw", "sectionName": "web", "port": int64(8443)}}, "apps|gw|web|8443"},
-		{"first gateway after a service", []any{service, map[string]any{"name": "gw"}, map[string]any{"name": "gw2"}}, "apps|gw||0"},
+		{"every gateway, services skipped", []any{service, map[string]any{"name": "gw"}, map[string]any{"name": "gw2", "namespace": "infra"}}, "apps|gw||0,infra|gw2||0"},
 		{"empty group means core", []any{map[string]any{"kind": "Gateway", "group": "", "name": "gw"}}, ""},
 		{"other group", []any{map[string]any{"kind": "Gateway", "group": "networking.istio.io", "name": "gw"}}, ""},
 		{"other kind in the default group", []any{map[string]any{"kind": "ListenerSet", "name": "ls"}}, ""},
@@ -173,7 +173,7 @@ func TestHTTPRouteParent(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, httpRouteParent(map[string]any{"parentRefs": tc.refs}, "apps"))
+			assert.Equal(t, tc.want, httpRouteParents(map[string]any{"parentRefs": tc.refs}, "apps"))
 		})
 	}
 }
@@ -229,6 +229,59 @@ func TestHTTPRouteURL_FromPopulatedColumns(t *testing.T) {
 			assert.Equal(t, tc.want, got)
 		})
 	}
+}
+
+func TestHTTPRouteURL_MultipleParents(t *testing.T) {
+	dyn := newFakeDynClient()
+	for name, listeners := range map[string][]any{
+		"both":  {listener("http", "HTTP", "", 80), listener("https", "HTTPS", "", 8443)},
+		"other": {listener("https", "HTTPS", "other.org", 443)},
+		"plain": {listener("http", "HTTP", "", 8080)},
+		"alt":   {listener("http", "HTTP", "", 9090)},
+	} {
+		gw := gwObj(listeners, "")
+		gw["kind"] = "Gateway"
+		gw["metadata"] = map[string]any{"name": name, "namespace": "apps"}
+		_, err := dyn.Resource(gatewayGVR).Namespace("apps").Create(t.Context(), &unstructured.Unstructured{Object: gw}, metav1.CreateOptions{})
+		require.NoError(t, err)
+	}
+	tests := []struct {
+		name    string
+		parents string
+		want    string
+	}{
+		{"https section listed second", "apps|both|http|0,apps|both|https|0", "https://a.x.com:8443/p"},
+		{"https on the second gateway", "apps|plain||0,apps|both||0", "https://a.x.com:8443/p"},
+		{"first gateway has no matching listener", "apps|other||0,apps|plain||0", "http://a.x.com:8080/p"},
+		{"first gateway is missing", "apps|gone||0,apps|plain||0", "http://a.x.com:8080/p"},
+		{"first of two http gateways", "apps|plain||0,apps|alt||0", "http://a.x.com:8080/p"},
+		{"no gateway matches falls back to https", "apps|other||0,apps|gone||0", "https://a.x.com/p"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := newFakeClient(nil, dyn).HTTPRouteURL(t.Context(), "ctx", "a.x.com", "/p", tc.parents)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestHTTPRouteURL_FetchesEachGatewayOnce(t *testing.T) {
+	dyn := newFakeDynClient()
+	for ns, l := range map[string]any{
+		"apps":  listener("web", "HTTP", "", 80),
+		"infra": listener("web", "HTTPS", "", 8443),
+	} {
+		gw := gwObj([]any{l}, "")
+		gw["kind"] = "Gateway"
+		gw["metadata"] = map[string]any{"name": "gw", "namespace": ns}
+		_, err := dyn.Resource(gatewayGVR).Namespace(ns).Create(t.Context(), &unstructured.Unstructured{Object: gw}, metav1.CreateOptions{})
+		require.NoError(t, err)
+	}
+	dyn.ClearActions()
+
+	got := newFakeClient(nil, dyn).HTTPRouteURL(t.Context(), "ctx", "a.x.com", "", "apps|gw|web|0,apps|gw||80,infra|gw||0")
+	assert.Equal(t, "https://a.x.com:8443", got, "same name in another namespace is a different Gateway")
+	assert.Len(t, dyn.Actions(), 2)
 }
 
 func TestHTTPRouteURL_V1Beta1Gateway(t *testing.T) {
@@ -287,7 +340,7 @@ func TestResolveHTTPRouteURL_HostlessListener(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, ResolveHTTPRouteURL(tc.gw, tc.host, "/api", "", 0))
+			assert.Equal(t, tc.want, resolveHTTPRouteURL([]routeParent{{gateway: tc.gw}}, tc.host, "/api"))
 		})
 	}
 }
@@ -324,7 +377,7 @@ func TestResolveHTTPRouteURL(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, ResolveHTTPRouteURL(tc.gw, tc.host, tc.path, tc.section, 0))
+			assert.Equal(t, tc.want, resolveHTTPRouteURL([]routeParent{{gateway: tc.gw, section: tc.section}}, tc.host, tc.path))
 		})
 	}
 }
@@ -348,7 +401,7 @@ func TestResolveHTTPRouteURL_SectionAndPort(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, ResolveHTTPRouteURL(gw, "a.x.com", "", tc.section, tc.port))
+			assert.Equal(t, tc.want, resolveHTTPRouteURL([]routeParent{{gw, tc.section, tc.port}}, "a.x.com", ""))
 		})
 	}
 }
