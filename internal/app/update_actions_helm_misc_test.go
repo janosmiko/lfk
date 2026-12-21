@@ -32,6 +32,63 @@ func TestHandleExplorerActionKeyOpenBrowser(t *testing.T) {
 			wantMsg: "Opening https://example.com",
 		},
 		{
+			name: "gateway opens its precomputed URL",
+			setup: func(m *Model) {
+				m.nav.Level = model.LevelResources
+				m.nav.ResourceType = model.ResourceTypeEntry{Kind: "Gateway", APIGroup: "gateway.networking.k8s.io"}
+				m.middleItems = []model.Item{{
+					Name:    "gw",
+					Columns: []model.KeyValue{{Key: "__ingress_url", Value: "https://gw.example.com"}},
+				}}
+			},
+			wantMsg: "Opening https://gw.example.com",
+		},
+		{
+			name: "istio gateway is rejected",
+			setup: func(m *Model) {
+				m.nav.Level = model.LevelResources
+				m.nav.ResourceType = model.ResourceTypeEntry{Kind: "Gateway", APIGroup: "networking.istio.io"}
+				m.middleItems = []model.Item{{
+					Name:    "gw",
+					Columns: []model.KeyValue{{Key: "__ingress_url", Value: "https://gw.example.com"}},
+				}}
+			},
+			wantErr: true,
+			wantMsg: "Open in browser is only available for Ingress, Gateway, HTTPRoute, Service, and port forwards",
+		},
+		{
+			name: "gateway without host reports kind-neutral error",
+			setup: func(m *Model) {
+				m.nav.Level = model.LevelResources
+				m.nav.ResourceType = model.ResourceTypeEntry{Kind: "Gateway", APIGroup: "gateway.networking.k8s.io"}
+				m.middleItems = []model.Item{{Name: "gw"}}
+			},
+			wantErr: true,
+			wantMsg: "No host found for this gateway",
+		},
+		{
+			name: "httproute resolves its URL asynchronously",
+			setup: func(m *Model) {
+				m.nav.Level = model.LevelResources
+				m.nav.ResourceType = model.ResourceTypeEntry{Kind: "HTTPRoute", APIGroup: "gateway.networking.k8s.io"}
+				m.middleItems = []model.Item{{
+					Name:    "rt",
+					Columns: []model.KeyValue{{Key: k8s.RouteHostColumn, Value: "app.example.com"}},
+				}}
+			},
+			wantMsg: "Resolving HTTPRoute URL",
+		},
+		{
+			name: "httproute without host or parent is rejected",
+			setup: func(m *Model) {
+				m.nav.Level = model.LevelResources
+				m.nav.ResourceType = model.ResourceTypeEntry{Kind: "HTTPRoute", APIGroup: "gateway.networking.k8s.io"}
+				m.middleItems = []model.Item{{Name: "rt"}}
+			},
+			wantErr: true,
+			wantMsg: "No host found for this httproute",
+		},
+		{
 			name: "port forward opens its localhost URL",
 			setup: func(m *Model) {
 				m.nav.Level = model.LevelResources

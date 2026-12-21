@@ -26,6 +26,9 @@ func populateResourceDetailsExt(ti *model.Item, obj map[string]any, kind string,
 	case "IngressClass":
 		populateIngressClass(ti, obj)
 
+	case "Gateway", "HTTPRoute":
+		populateGatewayAPIDetails(ti, obj, kind, status, spec)
+
 	case "StorageClass":
 		populateStorageClass(ti, obj)
 

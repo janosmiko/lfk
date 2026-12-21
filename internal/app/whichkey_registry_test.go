@@ -144,6 +144,31 @@ func TestAvailableWhichKeyActions_OpenBrowserOnPortForwardsList(t *testing.T) {
 	}
 }
 
+func TestAvailableWhichKeyActions_OpenBrowserGatewayAPIOnly(t *testing.T) {
+	restoreWhichKeyGlobals(t)
+	ui.ActiveKeybindings = ui.DefaultKeybindings()
+	tests := []struct {
+		name string
+		rt   model.ResourceTypeEntry
+		want bool
+	}{
+		{"gateway api gateway", model.ResourceTypeEntry{Kind: "Gateway", APIGroup: "gateway.networking.k8s.io", APIVersion: "v1", Resource: "gateways", Namespaced: true}, true},
+		{"gateway api httproute", model.ResourceTypeEntry{Kind: "HTTPRoute", APIGroup: "gateway.networking.k8s.io", APIVersion: "v1", Resource: "httproutes", Namespaced: true}, true},
+		{"istio gateway", model.ResourceTypeEntry{Kind: "Gateway", APIGroup: "networking.istio.io", APIVersion: "v1", Resource: "gateways", Namespaced: true}, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			m := whichKeyTestModel()
+			m.nav.ResourceType = tc.rt
+			m.setMiddleItems([]model.Item{{Name: "x", Kind: tc.rt.Kind}})
+			m.setCursor(0)
+			if got := containsKey(whichKeyKeys(m), ui.ActiveKeybindings.OpenBrowser); got != tc.want {
+				t.Fatalf("open browser offered = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 // Regression for review finding B (round 2): a Service row must offer the
 // "Port forward & open" catalog entry, not "Open in browser" — the two share
 // a key (kb.OpenBrowser) but are mutually exclusive by predicate, matching

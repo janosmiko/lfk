@@ -60,6 +60,8 @@ func (m Model) openResourceActionMenu() Model {
 		// dedicated menu (Evict Replicas / Force Delete) instead of the
 		// core-node kubectl verbs.
 		actions = model.ActionsForLonghornNode()
+	case model.IsBrowsableGatewayAPI(m.actionCtx.resourceType):
+		actions = m.withChildLogsAction(model.ActionsForGatewayAPI(), kind)
 	default:
 		actions = m.withChildLogsAction(model.ActionsForKind(kind), kind)
 	}

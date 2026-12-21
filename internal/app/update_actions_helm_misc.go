@@ -1,8 +1,11 @@
 package app
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/janosmiko/lfk/internal/k8s"
@@ -109,6 +112,9 @@ func (m Model) executeActionOpenInBrowser() (tea.Model, tea.Cmd) {
 		m.setStatusMessage("No local port found", true)
 		return m, scheduleStatusClear()
 	}
+	if m.actionCtx.kind == "HTTPRoute" {
+		return m.openHTTPRouteInBrowser()
+	}
 	return m.openIngressInBrowser()
 }
 
@@ -129,11 +135,49 @@ func (m Model) openIngressInBrowser() (tea.Model, tea.Cmd) {
 		}
 	}
 	if url == "" {
-		m.setStatusMessage("No host found for this ingress", true)
+		m.setStatusMessage("No host found for this "+strings.ToLower(m.actionCtx.kind), true)
 		return m, scheduleStatusClear()
 	}
 	m.setStatusMessage("Opening "+url, false)
 	return m, tea.Batch(openInBrowser(url), scheduleStatusClear())
+}
+
+// openHTTPRouteInBrowser resolves the route URL from its parent Gateway
+// (the scheme comes from the listener) and then opens it.
+func (m Model) openHTTPRouteInBrowser() (tea.Model, tea.Cmd) {
+	sel := m.selectedMiddleItem()
+	if sel == nil {
+		m.setStatusMessage("No resource selected", true)
+		return m, scheduleStatusClear()
+	}
+	var host, path, parent string
+	for _, kv := range sel.Columns {
+		switch kv.Key {
+		case k8s.RouteHostColumn:
+			host = kv.Value
+		case k8s.RoutePathColumn:
+			path = kv.Value
+		case k8s.RouteParentColumn:
+			parent = kv.Value
+		}
+	}
+	if host == "" && parent == "" {
+		m.setStatusMessage("No host found for this httproute", true)
+		return m, scheduleStatusClear()
+	}
+	client, kctx := m.client, m.actionCtx.context
+	m.setStatusMessage("Resolving HTTPRoute URL", false)
+	resolve := func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		url := client.HTTPRouteURL(ctx, kctx, host, path, parent)
+		if url == "" {
+			return actionResultMsg{err: errors.New("no host found for this httproute")}
+		}
+		return openInBrowser(url)()
+	}
+	// No status clear here: updateActionResult schedules it once the result lands.
+	return m, resolve
 }
 
 // executeActionHelmValues handles the "Values" and "All Values" actions.

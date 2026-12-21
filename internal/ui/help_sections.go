@@ -172,7 +172,7 @@ func explorerHelpSections(kb Keybindings) []helpSection {
 				{kb.CopyYAML, "Copy-as picker (YAML/JSON/KYAML/Table)"},
 				{kb.CopyField, "Copy a single field (Tab: all manifest fields)"},
 				{kb.PasteApply, "Apply resource from clipboard"},
-				{kb.OpenBrowser, "Open in browser (Ingress/port-forward)"},
+				{kb.OpenBrowser, "Open in browser (Ingress/Gateway/HTTPRoute/port-forward)"},
 			},
 		},
 		{
