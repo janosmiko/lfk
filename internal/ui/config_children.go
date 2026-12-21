@@ -9,8 +9,8 @@ import (
 	"slices"
 	"strings"
 
+	"k8s.io/apimachinery/pkg/api/validate/content"
 	"k8s.io/apimachinery/pkg/labels"
-	"k8s.io/apimachinery/pkg/util/validation"
 )
 
 // ChildRule finds children of a parent kind through a label selector.
@@ -48,7 +48,7 @@ func RenderChildSelector(selector string, vars map[string]string) (string, error
 		if vars[k] == "" {
 			return "", fmt.Errorf("%s is empty, selector uses %s", k, ph)
 		}
-		if errs := validation.IsValidLabelValue(vars[k]); len(errs) > 0 {
+		if errs := content.IsLabelValue(vars[k]); len(errs) > 0 {
 			return "", fmt.Errorf("%s %q is not a valid label value: %s", k, vars[k], errs[0])
 		}
 		pairs = append(pairs, ph, vars[k])
