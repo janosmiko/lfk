@@ -481,8 +481,10 @@ func dashboardResourcesSection(lines []string, data dashboardData, w dashboardWi
 	}
 	lines = append(lines, "")
 	req, hasReq := clusterRequests(data)
-	if hasReq {
-		w.bar = max(w.bar-reqSuffixExtra, 8)
+	if barW, fits := reqBarWidth(w); hasReq && fits {
+		w.bar = barW
+	} else {
+		req = resourceRequests{}
 	}
 	if data.totalCPUAlloc > 0 {
 		cpuBar := percentMetricBarReq(data.totalCPUUsed, req.cpu, data.totalCPUAlloc, w.bar)

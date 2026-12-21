@@ -36,6 +36,11 @@ func podSpec(containers, inits []any, podReq map[string]any) map[string]any {
 	return map[string]any{"spec": spec}
 }
 
+func withOverhead(pod, overhead map[string]any) map[string]any {
+	pod["spec"].(map[string]any)["overhead"] = overhead
+	return pod
+}
+
 const mi = int64(1024 * 1024)
 
 func TestPodRequests(t *testing.T) {
@@ -64,6 +69,21 @@ func TestPodRequests(t *testing.T) {
 			"sidecar plus larger regular init", podSpec([]any{ctr("100m", "128Mi")},
 				[]any{sidecar("50m", "64Mi"), ctr("500m", "512Mi")}, nil),
 			resourceRequests{550, 576 * mi},
+		},
+		{
+			"sidecar after large init", podSpec([]any{ctr("100m", "")},
+				[]any{ctr("1000m", ""), sidecar("500m", "")}, nil),
+			resourceRequests{1000, 0},
+		},
+		{
+			"sidecar before large init", podSpec([]any{ctr("100m", "")},
+				[]any{sidecar("500m", ""), ctr("1000m", "")}, nil),
+			resourceRequests{1500, 0},
+		},
+		{
+			"overhead added", withOverhead(podSpec([]any{ctr("100m", "128Mi")}, nil, nil),
+				map[string]any{"cpu": "50m", "memory": "64Mi"}),
+			resourceRequests{150, 192 * mi},
 		},
 		{
 			"pod-level override", podSpec([]any{ctr("100m", "128Mi")}, nil,

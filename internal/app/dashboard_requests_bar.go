@@ -4,11 +4,19 @@ import (
 	"fmt"
 	"strings"
 
+	"charm.land/lipgloss/v2"
+
 	"github.com/janosmiko/lfk/internal/ui"
 )
 
-// reqSuffixExtra is how much wider " used 100% req 100%" is than renderBar's " 100%".
-const reqSuffixExtra = 14
+// reqBarWidth shrinks the cluster bar so the widest " used 100% req 100%"
+// suffix fits. ok is false when it cannot fit even at the 8-cell floor.
+func reqBarWidth(w dashboardWidths) (int, bool) {
+	const widest = " used 100% req 100%"
+	bar := max(w.bar-(lipgloss.Width(widest)-lipgloss.Width(" 100%")), 8)
+	// "  " + label + "  " + "[" + bar + "]" + suffix
+	return bar, 4+w.label+2+bar+lipgloss.Width(widest) <= w.content
+}
 
 // reqFill returns the cells that show requests beyond usage, and the clamped
 // requested percentage.

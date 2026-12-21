@@ -19,19 +19,24 @@ func (r resourceRequests) max(o resourceRequests) resourceRequests {
 	return resourceRequests{max(r.cpu, o.cpu), max(r.mem, o.mem)}
 }
 
-// parseRequests reads cpu and memory from a requests map and skips unparsable values.
-func parseRequests(m map[string]any) (r resourceRequests, hasCPU, hasMem bool) {
-	if s, ok := m["cpu"].(string); ok {
-		if q, err := resource.ParseQuantity(s); err == nil {
-			r.cpu, hasCPU = q.MilliValue(), true
-		}
+// parseQty parses one quantity from a requests map. milli selects MilliValue.
+// ok is false when the key is missing or unparsable.
+func parseQty(m map[string]any, key string, milli bool) (int64, bool) {
+	s, _ := m[key].(string)
+	q, err := resource.ParseQuantity(s)
+	if err != nil {
+		return 0, false
 	}
-	if s, ok := m["memory"].(string); ok {
-		if q, err := resource.ParseQuantity(s); err == nil {
-			r.mem, hasMem = q.Value(), true
-		}
+	if milli {
+		return q.MilliValue(), true
 	}
-	return r, hasCPU, hasMem
+	return q.Value(), true
+}
+
+func parseRequests(m map[string]any) resourceRequests {
+	cpu, _ := parseQty(m, "cpu", true)
+	mem, _ := parseQty(m, "memory", false)
+	return resourceRequests{cpu, mem}
 }
 
 func nestedMap(m map[string]any, keys ...string) map[string]any {
@@ -47,14 +52,14 @@ func nestedMap(m map[string]any, keys ...string) map[string]any {
 
 func containerRequests(c any) resourceRequests {
 	cm, _ := c.(map[string]any)
-	r, _, _ := parseRequests(nestedMap(cm, "resources", "requests"))
-	return r
+	return parseRequests(nestedMap(cm, "resources", "requests"))
 }
 
-// effectiveRequests applies the kubectl rule: max(app sum, largest regular
-// init) plus the sum of sidecar init containers.
+// effectiveRequests follows kubectl: walk init containers in order with a
+// running sidecar sum. A regular init peaks at its own request plus the
+// sidecars started before it. The pod needs max(app + sidecars, init peak).
 func effectiveRequests(spec map[string]any) resourceRequests {
-	var app, regularInit, sidecars resourceRequests
+	var app, sidecars, initPeak resourceRequests
 	containers, _ := spec["containers"].([]any)
 	for _, c := range containers {
 		app = app.add(containerRequests(c))
@@ -62,32 +67,34 @@ func effectiveRequests(spec map[string]any) resourceRequests {
 	inits, _ := spec["initContainers"].([]any)
 	for _, c := range inits {
 		cm, _ := c.(map[string]any)
+		req := containerRequests(c)
 		if cm["restartPolicy"] == "Always" {
-			sidecars = sidecars.add(containerRequests(c))
+			sidecars = sidecars.add(req)
+			initPeak = initPeak.max(sidecars)
 		} else {
-			regularInit = regularInit.max(containerRequests(c))
+			initPeak = initPeak.max(req.add(sidecars))
 		}
 	}
-	return app.max(regularInit).add(sidecars)
+	return app.add(sidecars).max(initPeak)
 }
 
 // podRequests returns a pod's effective CPU and memory requests. Pod-level
-// spec.resources.requests overrides the container-derived value per resource.
+// spec.resources.requests overrides the container-derived value per resource,
+// and spec.overhead is added on top.
 func podRequests(raw map[string]any) resourceRequests {
 	spec := nestedMap(raw, "spec")
 	if spec == nil {
 		return resourceRequests{}
 	}
 	r := effectiveRequests(spec)
-	if pod, hasCPU, hasMem := parseRequests(nestedMap(spec, "resources", "requests")); hasCPU || hasMem {
-		if hasCPU {
-			r.cpu = pod.cpu
-		}
-		if hasMem {
-			r.mem = pod.mem
-		}
+	podReq := nestedMap(spec, "resources", "requests")
+	if v, ok := parseQty(podReq, "cpu", true); ok {
+		r.cpu = v
 	}
-	return r
+	if v, ok := parseQty(podReq, "memory", false); ok {
+		r.mem = v
+	}
+	return r.add(parseRequests(nestedMap(spec, "overhead")))
 }
 
 // sumNodeRequests sums requests of scheduled, non-terminated pods per node.

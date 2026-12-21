@@ -45,12 +45,21 @@ func TestDashboardResourcesSection_NilReqsUnchanged(t *testing.T) {
 }
 
 func TestDashboardResourcesSection_NarrowFits(t *testing.T) {
-	w := dashboardWidths{bar: 40, node: 10, sep: 40, label: 6, content: 50}
-	for _, spark := range []bool{false, true} {
-		for _, l := range dashboardResourcesSection(nil, reqData(), w, spark) {
-			assert.LessOrEqual(t, lipgloss.Width(l), w.content)
+	for _, content := range []int{24, 30, 40, 50, 90} {
+		w := dashboardWidths{bar: max(content-17, 8), node: 10, sep: 20, label: 6, content: content}
+		for _, spark := range []bool{false, true} {
+			for _, l := range dashboardResourcesSection(nil, reqData(), w, spark) {
+				assert.LessOrEqual(t, lipgloss.Width(l), w.content, "content=%d line=%q", content, stripANSI(l))
+			}
 		}
 	}
+}
+
+func TestDashboardResourcesSection_FallsBackToShortSuffixWhenNarrow(t *testing.T) {
+	w := dashboardWidths{bar: 8, node: 10, sep: 20, label: 6, content: 30}
+	joined := stripANSI(strings.Join(dashboardResourcesSection(nil, reqData(), w, false), "\n"))
+	assert.NotContains(t, joined, "used")
+	assert.Contains(t, joined, "26%")
 }
 
 func TestDashboardNodesSection_ShowsRequestShade(t *testing.T) {
