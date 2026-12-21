@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.27](https://github.com/janosmiko/lfk/compare/v0.19.26...v0.19.27) (2026-12-21)
+
+
+### Features
+
+* show pod requests on dashboard bars ([#994](https://github.com/janosmiko/lfk/issues/994)) ([e286cb2](https://github.com/janosmiko/lfk/commit/e286cb25ea98fd5d0498b023e6566d4a7509fd86))
+
 ## [0.19.26](https://github.com/janosmiko/lfk/compare/v0.19.25...v0.19.26) (2026-12-15)
 
 
