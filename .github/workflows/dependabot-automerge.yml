@@ -1,6 +1,11 @@
 name: Dependabot auto-merge
 
-on: pull_request
+# Auto-merge stays on across pushes. A rerun after the ci-bot rebase fails,
+# because fetch-metadata refuses the unsigned commit, and the failed check
+# makes update-behind-prs skip the PR for good.
+on:
+  pull_request:
+    types: [opened, reopened]
 
 permissions:
   contents: read
