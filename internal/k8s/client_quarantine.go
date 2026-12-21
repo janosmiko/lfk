@@ -9,10 +9,10 @@ import (
 	"slices"
 	"sort"
 
+	"k8s.io/apimachinery/pkg/api/validate/content"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	k8stypes "k8s.io/apimachinery/pkg/types"
-	"k8s.io/apimachinery/pkg/util/validation"
 
 	"github.com/janosmiko/lfk/internal/logger"
 )
@@ -194,10 +194,10 @@ func validateRestoredLabels(restored map[string]string) error {
 	}
 	var invalidKeys, invalidValues int
 	for k, v := range restored {
-		if errs := validation.IsQualifiedName(k); len(errs) > 0 {
+		if errs := content.IsLabelKey(k); len(errs) > 0 {
 			invalidKeys++
 		}
-		if errs := validation.IsValidLabelValue(v); len(errs) > 0 {
+		if errs := content.IsLabelValue(v); len(errs) > 0 {
 			invalidValues++
 		}
 	}
