@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.29](https://github.com/janosmiko/lfk/compare/v0.19.28...v0.19.29) (2026-12-21)
+
+
+### Bug Fixes
+
+* consider every parent Gateway when opening HTTPRoutes ([#999](https://github.com/janosmiko/lfk/issues/999)) ([a72b173](https://github.com/janosmiko/lfk/commit/a72b173a76144b10f6b6b2206eac2eed142850fc))
+
 ## [0.19.28](https://github.com/janosmiko/lfk/compare/v0.19.27...v0.19.28) (2026-12-21)
 
 
