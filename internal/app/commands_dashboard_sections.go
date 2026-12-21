@@ -163,6 +163,7 @@ func fetchDashboardPods(ctx context.Context, kctx string, client *k8s.Client) da
 	}, true)
 	if err == nil {
 		data.pods = countPodStats(podItems)
+		data.nodeReqs = sumNodeRequests(podItems)
 	}
 	return data
 }
@@ -208,6 +209,9 @@ func mergeDashboardSection(acc *dashboardData, partial dashboardData) {
 	}
 	if partial.pods.total > 0 {
 		acc.pods = partial.pods
+	}
+	if partial.nodeReqs != nil {
+		acc.nodeReqs = partial.nodeReqs
 	}
 	if partial.nsCount > 0 {
 		acc.nsCount = partial.nsCount
@@ -320,11 +324,7 @@ func fetchPinnedSummary(ctx context.Context, kctx string, client *k8s.Client, in
 // renderBar renders a horizontal bar graph like [████████░░░░░░░░] 52%.
 // The filled portion is colored based on usage percentage: green (<75%), orange (75-90%), red (>90%).
 func renderBar(used, total int64, width int) string {
-	if total <= 0 {
-		return "[" + strings.Repeat("░", width) + "]  N/A"
-	}
-	filled, style, pct := barFill(used, total, width)
-	return "[" + style.Render(strings.Repeat("█", filled)) + strings.Repeat("░", width-filled) + "] " + formatBarPct(pct)
+	return renderBarReq(used, 0, total, width)
 }
 
 // barFill returns the filled cell count, its usage color, and the clamped percentage.
@@ -480,13 +480,25 @@ func dashboardResourcesSection(lines []string, data dashboardData, w dashboardWi
 		lines = append(lines, ui.StatusProgressing.Render("  (metrics-server unavailable)"))
 	}
 	lines = append(lines, "")
+	req, hasReq := clusterRequests(data)
+	long := false
+	sufW := 0
+	if hasReq && req.cpu > 0 && data.totalCPUAlloc > 0 {
+		sufW = lipgloss.Width(reqSuffix(data.totalCPUUsed, req.cpu, data.totalCPUAlloc))
+	}
+	if hasReq && req.mem > 0 && data.totalMemAlloc > 0 {
+		sufW = max(sufW, lipgloss.Width(reqSuffix(data.totalMemUsed, req.mem, data.totalMemAlloc)))
+	}
+	if barW, fits := reqBarWidth(w, sufW); sufW > 0 && fits {
+		w.bar, long = barW, true
+	}
 	if data.totalCPUAlloc > 0 {
-		cpuBar := percentMetricBar(data.totalCPUUsed, data.totalCPUAlloc, w.bar)
+		cpuBar := percentMetricBarShade(data.totalCPUUsed, req.cpu, data.totalCPUAlloc, w.bar, long)
 		lines = append(lines, dashboardMetricLines("CPU", cpuBar, cpuSummaryStr(data), w)...)
 		lines = appendDashboardSparkline(lines, data.cpuSeries, w, spark)
 	}
 	if data.totalMemAlloc > 0 {
-		memBar := percentMetricBar(data.totalMemUsed, data.totalMemAlloc, w.bar)
+		memBar := percentMetricBarShade(data.totalMemUsed, req.mem, data.totalMemAlloc, w.bar, long)
 		lines = append(lines, dashboardMetricLines("Mem", memBar, memSummaryStr(data), w)...)
 		lines = appendDashboardSparkline(lines, data.memSeries, w, spark)
 	}
@@ -540,8 +552,8 @@ func dashboardNodesSection(lines []string, data dashboardData, w dashboardWidths
 		statusDot := nodeStatusDot(data.nodeItems, n.name)
 		roleStr := nodeRoleStr(data.nodeItems, n.name)
 
-		cpuBar := renderBar(n.cpuUsed, n.cpuAlloc, w.node)
-		memBar := renderBar(n.memUsed, n.memAlloc, w.node)
+		cpuBar := renderBarReq(n.cpuUsed, data.nodeReqs[n.name].cpu, n.cpuAlloc, w.node)
+		memBar := renderBarReq(n.memUsed, data.nodeReqs[n.name].mem, n.memAlloc, w.node)
 		nameLine := fmt.Sprintf("  %s %s%s", statusDot, name, roleStr)
 		barLine := fmt.Sprintf("      %s %s   %s %s",
 			ui.HelpKeyStyle.Render("CPU"), cpuBar,
