@@ -27,6 +27,7 @@ func populateResourceDetailsExt(ti *model.Item, obj map[string]any, kind string,
 		populateIngressClass(ti, obj)
 
 	case "Gateway", "HTTPRoute":
+		populateCRDResource(ti, obj, kind, status)
 		populateGatewayAPIDetails(ti, obj, kind, status, spec)
 
 	case "StorageClass":

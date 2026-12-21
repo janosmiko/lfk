@@ -4,6 +4,9 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"github.com/janosmiko/lfk/internal/model"
 )
@@ -78,7 +81,7 @@ func TestPopulateHTTPRoute_Columns(t *testing.T) {
 					map[string]any{"path": map[string]any{"type": "PathPrefix", "value": "/api"}},
 				}}},
 			},
-			map[string]string{RouteHostColumn: "app.example.com", RoutePathColumn: "/api", RouteParentColumn: "infra|gw|https"},
+			map[string]string{RouteHostColumn: "*.wild.com,app.example.com", RoutePathColumn: "/api", RouteParentColumn: "infra|gw|https|0"},
 		},
 		{
 			"root path omitted, parent ns defaults to route ns",
@@ -89,7 +92,7 @@ func TestPopulateHTTPRoute_Columns(t *testing.T) {
 					map[string]any{"path": map[string]any{"value": "/"}},
 				}}},
 			},
-			map[string]string{RouteHostColumn: "app.example.com", RouteParentColumn: "apps|gw|"},
+			map[string]string{RouteHostColumn: "app.example.com", RouteParentColumn: "apps|gw||0"},
 		},
 		{
 			"regex path omitted",
@@ -115,6 +118,140 @@ func TestPopulateHTTPRoute_Columns(t *testing.T) {
 	}
 }
 
+func TestPopulateGatewayAPI_KeepsGenericColumns(t *testing.T) {
+	tests := []struct {
+		apiVersion string
+		kind       string
+		wantHidden bool
+	}{
+		{"gateway.networking.k8s.io/v1", "Gateway", true},
+		{"gateway.networking.k8s.io/v1", "HTTPRoute", true},
+		{"networking.istio.io/v1", "Gateway", false},
+		{"example.com/v1", "HTTPRoute", false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.apiVersion+" "+tc.kind, func(t *testing.T) {
+			obj := gwObj([]any{listener("a", "HTTPS", "a.example.com", 443)}, "")
+			obj["apiVersion"] = tc.apiVersion
+			obj["spec"].(map[string]any)["hostnames"] = []any{"a.example.com"}
+			obj["status"] = map[string]any{"conditions": []any{map[string]any{
+				"type": "Programmed", "status": "False", "reason": "Invalid", "message": "bad listener",
+				"lastTransitionTime": "2026-01-02T00:00:00Z",
+			}}}
+
+			generic := model.Item{}
+			populateGenericCRDResource(&generic, obj["status"].(map[string]any))
+			ti := model.Item{}
+			populateResourceDetails(&ti, obj, tc.kind)
+
+			got := columnsToMap(ti.Columns)
+			assert.Equal(t, "Invalid", got["Reason"])
+			assert.Equal(t, "bad listener", got["Message"])
+			assert.Subset(t, got, columnsToMap(generic.Columns))
+			assert.Equal(t, generic.Status, ti.Status)
+			assert.Equal(t, tc.wantHidden, len(ti.Columns) > len(generic.Columns))
+		})
+	}
+}
+
+func TestHTTPRouteParent(t *testing.T) {
+	service := map[string]any{"kind": "Service", "group": "", "name": "svc"}
+	tests := []struct {
+		name string
+		refs []any
+		want string
+	}{
+		{"defaults", []any{map[string]any{"name": "gw"}}, "apps|gw||0"},
+		{"explicit kind and group", []any{map[string]any{"kind": "Gateway", "group": "gateway.networking.k8s.io", "name": "gw"}}, "apps|gw||0"},
+		{"section and port", []any{map[string]any{"name": "gw", "sectionName": "web", "port": int64(8443)}}, "apps|gw|web|8443"},
+		{"first gateway after a service", []any{service, map[string]any{"name": "gw"}, map[string]any{"name": "gw2"}}, "apps|gw||0"},
+		{"empty group means core", []any{map[string]any{"kind": "Gateway", "group": "", "name": "gw"}}, ""},
+		{"other group", []any{map[string]any{"kind": "Gateway", "group": "networking.istio.io", "name": "gw"}}, ""},
+		{"other kind in the default group", []any{map[string]any{"kind": "ListenerSet", "name": "ls"}}, ""},
+		{"no gateway", []any{service}, ""},
+		{"no refs", nil, ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, httpRouteParent(map[string]any{"parentRefs": tc.refs}, "apps"))
+		})
+	}
+}
+
+func TestHTTPRouteURL_FromPopulatedColumns(t *testing.T) {
+	anyHost := listener("any", "HTTPS", "", 443)
+	other := listener("other", "HTTPS", "other.org", 443)
+	wild := listener("wild", "HTTPS", "*.example.com", 443)
+	gwRef := map[string]any{"name": "gw"}
+	tests := []struct {
+		name      string
+		listeners []any
+		hostnames []any
+		ref       map[string]any
+		want      string
+	}{
+		{"wildcard skips an unrelated listener", []any{other, listener("a", "HTTP", "x.apps.example.com", 80)}, []any{"*.apps.example.com"}, gwRef, "http://x.apps.example.com/p"},
+		{"wildcard with only an unrelated listener", []any{other}, []any{"*.apps.example.com"}, gwRef, ""},
+		{"wildcard with a wildcard listener", []any{wild}, []any{"*.apps.example.com"}, gwRef, ""},
+		{"wildcard with a host-less listener", []any{anyHost}, []any{"*.apps.example.com"}, gwRef, ""},
+		{"wildcard then concrete on a host-less listener", []any{anyHost}, []any{"*.apps.example.com", "b.example.com"}, gwRef, "https://b.example.com/p"},
+		{"second hostname matches the listener", []any{wild}, []any{"a.other.com", "b.example.com"}, gwRef, "https://b.example.com/p"},
+		{"no hostname matches falls back to the first concrete", []any{other}, []any{"*.x.com", "a.x.com", "b.x.com"}, gwRef, "https://a.x.com/p"},
+		{"service parent is not looked up", []any{listener("a", "HTTP", "", 80)}, []any{"a.x.com"}, map[string]any{"kind": "Service", "group": "", "name": "gw"}, "https://a.x.com/p"},
+		{"port selects the listener", []any{anyHost, listener("alt", "HTTP", "", 8080)}, []any{"a.x.com"}, map[string]any{"name": "gw", "port": int64(8080)}, "http://a.x.com:8080/p"},
+		{"no hostnames prefers https", []any{listener("a", "HTTP", "", 80), anyHost}, nil, gwRef, "https://9.9.9.9/p"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			gw := gwObj(tc.listeners, "9.9.9.9")
+			gw["kind"] = "Gateway"
+			gw["metadata"] = map[string]any{"name": "gw", "namespace": "apps"}
+			// The tracker guesses "gatewaies" as the plural, so create through the real GVR.
+			dyn := newFakeDynClient()
+			_, err := dyn.Resource(gatewayGVR).Namespace("apps").Create(t.Context(), &unstructured.Unstructured{Object: gw}, metav1.CreateOptions{})
+			require.NoError(t, err)
+
+			ti := model.Item{}
+			populateResourceDetails(&ti, map[string]any{
+				"apiVersion": "gateway.networking.k8s.io/v1",
+				"metadata":   map[string]any{"namespace": "apps"},
+				"spec": map[string]any{
+					"hostnames":  tc.hostnames,
+					"parentRefs": []any{tc.ref},
+					"rules": []any{map[string]any{"matches": []any{
+						map[string]any{"path": map[string]any{"value": "/p"}},
+					}}},
+				},
+			}, "HTTPRoute")
+			cols := columnsToMap(ti.Columns)
+
+			got := newFakeClient(nil, dyn).HTTPRouteURL(t.Context(), "ctx", cols[RouteHostColumn], cols[RoutePathColumn], cols[RouteParentColumn])
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestHostMatches(t *testing.T) {
+	tests := []struct {
+		pattern, host string
+		want          bool
+	}{
+		{"", "example.com", true},
+		{"example.com", "example.com", true},
+		{"example.com", "a.example.com", false},
+		{"*.example.com", "a.example.com", true},
+		{"*.example.com", "a.b.example.com", true},
+		{"*.example.com", "example.com", false},
+		{"*.example.com", ".example.com", false},
+		{"*.example.com", "notexample.com", false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.pattern+" "+tc.host, func(t *testing.T) {
+			assert.Equal(t, tc.want, hostMatches(tc.pattern, tc.host))
+		})
+	}
+}
+
 func TestResolveHTTPRouteURL_HostlessListener(t *testing.T) {
 	demo := gwObj([]any{
 		listener("secure", "HTTPS", "demo.example.com", 443),
@@ -136,7 +273,7 @@ func TestResolveHTTPRouteURL_HostlessListener(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, ResolveHTTPRouteURL(tc.gw, tc.host, "/api", ""))
+			assert.Equal(t, tc.want, ResolveHTTPRouteURL(tc.gw, tc.host, "/api", "", 0))
 		})
 	}
 }
@@ -154,10 +291,11 @@ func TestResolveHTTPRouteURL(t *testing.T) {
 		section string
 		want    string
 	}{
-		{"section wins", gw, "x.example.com", "/p", "plain", "http://x.example.com/p"},
+		{"section wins", gw, "plain.example.com", "/p", "plain", "http://plain.example.com/p"},
+		{"section with another hostname falls back", gw, "x.example.com", "/p", "plain", "https://x.example.com/p"},
 		{"wildcard host match", gw, "x.example.com", "", "", "https://x.example.com:8443"},
 		{"host matching both prefers https", gw, "plain.example.com", "", "", "https://plain.example.com:8443"},
-		{"no match falls to first web listener", gw, "other.org", "", "", "http://other.org"},
+		{"no match falls back to https", gw, "other.org", "", "", "https://other.org"},
 		{"no host uses listener host", gwObj([]any{listener("a", "HTTPS", "a.example.com", 443)}, ""), "", "/x", "", "https://a.example.com/x"},
 		{"no host uses address", gwObj([]any{listener("a", "HTTP", "", 80)}, "9.9.9.9"), "", "", "", "http://9.9.9.9"},
 		{"no host no address", gwObj([]any{listener("a", "HTTP", "", 80)}, ""), "", "", "", ""},
@@ -170,7 +308,31 @@ func TestResolveHTTPRouteURL(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, ResolveHTTPRouteURL(tc.gw, tc.host, tc.path, tc.section))
+			assert.Equal(t, tc.want, ResolveHTTPRouteURL(tc.gw, tc.host, tc.path, tc.section, 0))
+		})
+	}
+}
+
+func TestResolveHTTPRouteURL_SectionAndPort(t *testing.T) {
+	gw := gwObj([]any{
+		listener("plain", "HTTP", "", 80),
+		listener("alt", "HTTP", "", 8080),
+		listener("alt-tls", "HTTPS", "", 8443),
+	}, "")
+	tests := []struct {
+		name    string
+		section string
+		port    int
+		want    string
+	}{
+		{"port beats the https preference", "", 80, "http://a.x.com"},
+		{"section and port agree", "alt", 8080, "http://a.x.com:8080"},
+		{"section and port disagree", "alt", 80, "https://a.x.com"},
+		{"unknown port", "", 9999, "https://a.x.com"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, ResolveHTTPRouteURL(gw, "a.x.com", "", tc.section, tc.port))
 		})
 	}
 }

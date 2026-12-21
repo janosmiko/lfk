@@ -3,6 +3,7 @@ package k8s
 import (
 	"context"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -25,8 +26,6 @@ type gatewayListener struct {
 	port     int
 	name     string
 }
-
-func (l gatewayListener) isWeb() bool { return l.protocol == "HTTP" || l.protocol == "HTTPS" }
 
 func isConcreteHost(h string) bool { return h != "" && !strings.HasPrefix(h, "*") }
 
@@ -122,14 +121,15 @@ func populateGatewayDetails(ti *model.Item, status, spec map[string]any) {
 	}
 }
 
-func httpRouteFirstHost(spec map[string]any) string {
+func httpRouteHosts(spec map[string]any) string {
 	list, _ := spec["hostnames"].([]any)
+	hosts := make([]string, 0, len(list))
 	for _, h := range list {
-		if s, ok := h.(string); ok && isConcreteHost(s) {
-			return s
+		if s, _ := h.(string); s != "" {
+			hosts = append(hosts, s)
 		}
 	}
-	return ""
+	return strings.Join(hosts, ",")
 }
 
 func httpRouteFirstPath(spec map[string]any) string {
@@ -152,23 +152,32 @@ func httpRouteFirstPath(spec map[string]any) string {
 	return val
 }
 
-// httpRouteParent returns "namespace|name|sectionName" for the first parentRef.
+// refersToGateway treats only an omitted group as the default, because an
+// explicit "" means the core group.
+func refersToGateway(ref map[string]any) bool {
+	kind, hasKind := ref["kind"].(string)
+	group, hasGroup := ref["group"].(string)
+	return (!hasKind || kind == "Gateway") && (!hasGroup || group == gatewayGVR.Group)
+}
+
+// httpRouteParent returns "namespace|name|sectionName|port" for the first
+// parentRef that is a Gateway. An unset port is 0.
 func httpRouteParent(spec map[string]any, routeNs string) string {
 	refs, _ := spec["parentRefs"].([]any)
-	if len(refs) == 0 {
-		return ""
+	for _, r := range refs {
+		ref, _ := r.(map[string]any)
+		name, _ := ref["name"].(string)
+		if name == "" || !refersToGateway(ref) {
+			continue
+		}
+		ns, _ := ref["namespace"].(string)
+		if ns == "" {
+			ns = routeNs
+		}
+		section, _ := ref["sectionName"].(string)
+		return strings.Join([]string{ns, name, section, strconv.FormatInt(getInt(ref, "port"), 10)}, "|")
 	}
-	ref, _ := refs[0].(map[string]any)
-	name, _ := ref["name"].(string)
-	if name == "" {
-		return ""
-	}
-	ns, _ := ref["namespace"].(string)
-	if ns == "" {
-		ns = routeNs
-	}
-	section, _ := ref["sectionName"].(string)
-	return ns + "|" + name + "|" + section
+	return ""
 }
 
 func populateHTTPRouteDetails(ti *model.Item, obj, spec map[string]any) {
@@ -182,7 +191,7 @@ func populateHTTPRouteDetails(ti *model.Item, obj, spec map[string]any) {
 			ti.Columns = append(ti.Columns, model.KeyValue{Key: key, Value: val})
 		}
 	}
-	add(RouteHostColumn, httpRouteFirstHost(spec))
+	add(RouteHostColumn, httpRouteHosts(spec))
 	add(RoutePathColumn, httpRouteFirstPath(spec))
 	add(RouteParentColumn, httpRouteParent(spec, routeNs))
 }
@@ -197,73 +206,65 @@ func hostMatches(pattern, host string) bool {
 	return pattern == host
 }
 
-// pickRouteListener returns false when the route's sectionName names a
-// listener that is missing or not HTTP/HTTPS, so the caller falls back.
-func pickRouteListener(listeners []gatewayListener, section, host string) (gatewayListener, bool) {
-	if section != "" {
-		for _, l := range listeners {
-			if l.name == section && l.isWeb() {
-				return l, true
-			}
+// routeTarget returns the concrete host that l serves for the route, or "".
+// addr stands in only for a route without hostnames.
+func routeTarget(l gatewayListener, hosts []string, addr string) string {
+	if len(hosts) == 0 {
+		if isConcreteHost(l.hostname) {
+			return l.hostname
 		}
-		return gatewayListener{}, false
+		return addr
 	}
-	if host != "" {
-		if l, ok := firstWebListener(listeners, func(l gatewayListener) bool { return hostMatches(l.hostname, host) }); ok {
-			return l, true
+	for _, h := range hosts {
+		if isConcreteHost(h) && hostMatches(l.hostname, h) {
+			return h
 		}
-	}
-	for _, l := range listeners {
-		if l.isWeb() {
-			return l, true
+		if !isConcreteHost(h) && isConcreteHost(l.hostname) && hostMatches(h, l.hostname) {
+			return l.hostname
 		}
 	}
-	return gatewayListener{}, false
+	return ""
 }
 
 // ResolveHTTPRouteURL builds the URL for an HTTPRoute from its parent Gateway
-// object. Without a usable listener it falls back to https with the route hostname.
-func ResolveHTTPRouteURL(gateway map[string]any, host, path, section string) string {
-	fallback := ""
-	if host != "" {
-		fallback = "https://" + host + path
-	}
-	if gateway == nil {
-		return fallback
+// object. hosts is the RouteHostColumn value. Without a usable listener it
+// falls back to https with the first concrete route hostname.
+func ResolveHTTPRouteURL(gateway map[string]any, hosts, path, section string, port int) string {
+	var hostnames []string
+	if hosts != "" {
+		hostnames = strings.Split(hosts, ",")
 	}
 	spec, _ := gateway["spec"].(map[string]any)
 	status, _ := gateway["status"].(map[string]any)
-	l, ok := pickRouteListener(parseGatewayListeners(spec), section, host)
-	if !ok {
-		return fallback
+	addr := gatewayFirstAddress(status)
+	l, ok := firstWebListener(parseGatewayListeners(spec), func(l gatewayListener) bool {
+		return (section == "" || l.name == section) && (port == 0 || l.port == port) && routeTarget(l, hostnames, addr) != ""
+	})
+	if ok {
+		return buildGatewayURL(schemeOf(l), routeTarget(l, hostnames, addr), l.port, path)
 	}
-	target := host
-	if target == "" && isConcreteHost(l.hostname) {
-		target = l.hostname
+	if i := slices.IndexFunc(hostnames, isConcreteHost); i >= 0 {
+		return "https://" + hostnames[i] + path
 	}
-	if target == "" {
-		target = gatewayFirstAddress(status)
-	}
-	if target == "" {
-		return ""
-	}
-	return buildGatewayURL(schemeOf(l), target, l.port, path)
+	return ""
 }
 
 var gatewayGVR = schema.GroupVersionResource{Group: "gateway.networking.k8s.io", Version: "v1", Resource: "gateways"}
 
 // HTTPRouteURL looks up the parent Gateway and resolves the route URL.
-// parent is the RouteParentColumn value. A failed lookup uses the fallback.
-func (c *Client) HTTPRouteURL(ctx context.Context, kubeCtx, host, path, parent string) string {
-	parts := strings.SplitN(parent, "|", 3)
-	if len(parts) != 3 {
-		return ResolveHTTPRouteURL(nil, host, path, "")
+// hosts and parent are the RouteHostColumn and RouteParentColumn values.
+// A failed lookup uses the fallback.
+func (c *Client) HTTPRouteURL(ctx context.Context, kubeCtx, hosts, path, parent string) string {
+	parts := strings.Split(parent, "|")
+	if len(parts) != 4 {
+		return ResolveHTTPRouteURL(nil, hosts, path, "", 0)
 	}
+	port, _ := strconv.Atoi(parts[3])
 	var gw map[string]any
 	if dyn, err := c.dynamicForContext(kubeCtx); err == nil {
 		if obj, err := dyn.Resource(gatewayGVR).Namespace(parts[0]).Get(ctx, parts[1], metav1.GetOptions{}); err == nil {
 			gw = obj.Object
 		}
 	}
-	return ResolveHTTPRouteURL(gw, host, path, parts[2])
+	return ResolveHTTPRouteURL(gw, hosts, path, parts[2], port)
 }

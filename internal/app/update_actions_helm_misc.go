@@ -150,18 +150,18 @@ func (m Model) openHTTPRouteInBrowser() (tea.Model, tea.Cmd) {
 		m.setStatusMessage("No resource selected", true)
 		return m, scheduleStatusClear()
 	}
-	var host, path, parent string
+	var hosts, path, parent string
 	for _, kv := range sel.Columns {
 		switch kv.Key {
 		case k8s.RouteHostColumn:
-			host = kv.Value
+			hosts = kv.Value
 		case k8s.RoutePathColumn:
 			path = kv.Value
 		case k8s.RouteParentColumn:
 			parent = kv.Value
 		}
 	}
-	if host == "" && parent == "" {
+	if hosts == "" && parent == "" {
 		m.setStatusMessage("No host found for this httproute", true)
 		return m, scheduleStatusClear()
 	}
@@ -170,7 +170,7 @@ func (m Model) openHTTPRouteInBrowser() (tea.Model, tea.Cmd) {
 	resolve := func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		url := client.HTTPRouteURL(ctx, kctx, host, path, parent)
+		url := client.HTTPRouteURL(ctx, kctx, hosts, path, parent)
 		if url == "" {
 			return actionResultMsg{err: errors.New("no host found for this httproute")}
 		}
