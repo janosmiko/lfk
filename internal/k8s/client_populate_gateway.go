@@ -2,6 +2,7 @@ package k8s
 
 import (
 	"context"
+	"iter"
 	"net"
 	"slices"
 	"strconv"
@@ -9,6 +10,7 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/dynamic"
 
 	"github.com/janosmiko/lfk/internal/model"
 )
@@ -112,7 +114,7 @@ func populateGatewayAPIDetails(ti *model.Item, obj map[string]any, kind string, 
 		populateGatewayDetails(ti, status, spec)
 		return
 	}
-	populateHTTPRouteDetails(ti, obj, spec)
+	populateHTTPRouteDetails(ti, obj, status, spec)
 }
 
 func populateGatewayDetails(ti *model.Item, status, spec map[string]any) {
@@ -160,27 +162,65 @@ func refersToGateway(ref map[string]any) bool {
 	return (!hasKind || kind == "Gateway") && (!hasGroup || group == gatewayGVR.Group)
 }
 
-// httpRouteParent returns "namespace|name|sectionName|port" for the first
-// parentRef that is a Gateway. An unset port is 0.
-func httpRouteParent(spec map[string]any, routeNs string) string {
-	refs, _ := spec["parentRefs"].([]any)
-	for _, r := range refs {
-		ref, _ := r.(map[string]any)
-		name, _ := ref["name"].(string)
-		if name == "" || !refersToGateway(ref) {
-			continue
-		}
-		ns, _ := ref["namespace"].(string)
-		if ns == "" {
-			ns = routeNs
-		}
-		section, _ := ref["sectionName"].(string)
-		return strings.Join([]string{ns, name, section, strconv.FormatInt(getInt(ref, "port"), 10)}, "|")
+// gatewayParent returns "namespace|name|sectionName|port", or "" if ref is not
+// a Gateway. An unset port is 0.
+func gatewayParent(ref map[string]any, routeNs string) string {
+	name, _ := ref["name"].(string)
+	if name == "" || !refersToGateway(ref) {
+		return ""
 	}
-	return ""
+	ns, _ := ref["namespace"].(string)
+	if ns == "" {
+		ns = routeNs
+	}
+	section, _ := ref["sectionName"].(string)
+	return strings.Join([]string{ns, name, section, strconv.FormatInt(getInt(ref, "port"), 10)}, "|")
 }
 
-func populateHTTPRouteDetails(ti *model.Item, obj, spec map[string]any) {
+// rejectedParents needs a False from every controller that reports on a parent,
+// because several can report on the same one.
+func rejectedParents(status map[string]any, routeNs string) map[string]bool {
+	rejected := map[string]bool{}
+	entries, _ := status["parents"].([]any)
+	for _, e := range entries {
+		entry, _ := e.(map[string]any)
+		ref, _ := entry["parentRef"].(map[string]any)
+		parent := gatewayParent(ref, routeNs)
+		conditions, _ := entry["conditions"].([]any)
+		refused := slices.ContainsFunc(conditions, func(c any) bool {
+			cond, _ := c.(map[string]any)
+			return cond["type"] == "Accepted" && cond["status"] == "False"
+		})
+		previous, seen := rejected[parent]
+		rejected[parent] = refused && (!seen || previous)
+	}
+	return rejected
+}
+
+// httpRouteParents joins the Gateway parents with commas. It drops the rejected
+// ones, unless that leaves none.
+func httpRouteParents(spec, status map[string]any, routeNs string) string {
+	refs, _ := spec["parentRefs"].([]any)
+	rejected := rejectedParents(status, routeNs)
+	var all, usable []string
+	for _, r := range refs {
+		ref, _ := r.(map[string]any)
+		parent := gatewayParent(ref, routeNs)
+		if parent == "" {
+			continue
+		}
+		all = append(all, parent)
+		if !rejected[parent] {
+			usable = append(usable, parent)
+		}
+	}
+	if len(usable) == 0 {
+		usable = all
+	}
+	return strings.Join(usable, ",")
+}
+
+func populateHTTPRouteDetails(ti *model.Item, obj, status, spec map[string]any) {
 	if spec == nil {
 		return
 	}
@@ -193,7 +233,7 @@ func populateHTTPRouteDetails(ti *model.Item, obj, spec map[string]any) {
 	}
 	add(RouteHostColumn, httpRouteHosts(spec))
 	add(RoutePathColumn, httpRouteFirstPath(spec))
-	add(RouteParentColumn, httpRouteParent(spec, routeNs))
+	add(RouteParentColumn, httpRouteParents(spec, status, routeNs))
 }
 
 func hostMatches(pattern, host string) bool {
@@ -229,22 +269,41 @@ func routeTarget(l gatewayListener, hosts []string, addr string) string {
 	return ""
 }
 
-// ResolveHTTPRouteURL builds the URL for an HTTPRoute from its parent Gateway
-// object. hosts is the RouteHostColumn value. Without a usable listener it
-// falls back to https with the first concrete route hostname.
-func ResolveHTTPRouteURL(gateway map[string]any, hosts, path, section string, port int) string {
+// routeParent has a nil gateway if the lookup failed.
+type routeParent struct {
+	gateway map[string]any
+	section string
+	port    int
+}
+
+// resolveHTTPRouteURL prefers HTTPS on any parent. Without a usable listener
+// it falls back to https with the first concrete route hostname.
+func resolveHTTPRouteURL(parents iter.Seq[routeParent], hosts, path string) string {
 	var hostnames []string
 	if hosts != "" {
 		hostnames = strings.Split(hosts, ",")
 	}
-	spec, _ := gateway["spec"].(map[string]any)
-	status, _ := gateway["status"].(map[string]any)
-	addr := gatewayFirstAddress(status)
-	l, ok := firstWebListener(parseGatewayListeners(spec), func(l gatewayListener) bool {
-		return (section == "" || l.name == section) && (port == 0 || l.port == port) && routeTarget(l, hostnames, addr) != ""
-	})
-	if ok {
-		return buildGatewayURL(schemeOf(l), routeTarget(l, hostnames, addr), l.port, path)
+	httpURL := ""
+	for p := range parents {
+		spec, _ := p.gateway["spec"].(map[string]any)
+		status, _ := p.gateway["status"].(map[string]any)
+		addr := gatewayFirstAddress(status)
+		l, ok := firstWebListener(parseGatewayListeners(spec), func(l gatewayListener) bool {
+			return (p.section == "" || l.name == p.section) && (p.port == 0 || l.port == p.port) && routeTarget(l, hostnames, addr) != ""
+		})
+		if !ok {
+			continue
+		}
+		url := buildGatewayURL(schemeOf(l), routeTarget(l, hostnames, addr), l.port, path)
+		if l.protocol == "HTTPS" {
+			return url
+		}
+		if httpURL == "" {
+			httpURL = url
+		}
+	}
+	if httpURL != "" {
+		return httpURL
 	}
 	if i := slices.IndexFunc(hostnames, isConcreteHost); i >= 0 {
 		return "https://" + hostnames[i] + path
@@ -254,25 +313,44 @@ func ResolveHTTPRouteURL(gateway map[string]any, hosts, path, section string, po
 
 var gatewayGVR = schema.GroupVersionResource{Group: "gateway.networking.k8s.io", Version: "v1", Resource: "gateways"}
 
-// HTTPRouteURL looks up the parent Gateway and resolves the route URL.
-// hosts and parent are the RouteHostColumn and RouteParentColumn values.
-// A failed lookup uses the fallback.
-func (c *Client) HTTPRouteURL(ctx context.Context, kubeCtx, hosts, path, parent string) string {
-	parts := strings.Split(parent, "|")
-	if len(parts) != 4 {
-		return ResolveHTTPRouteURL(nil, hosts, path, "", 0)
+// getGateway returns nil if the Gateway cannot be read.
+func getGateway(ctx context.Context, dyn dynamic.Interface, ns, name string) map[string]any {
+	// Older clusters serve Gateways only as v1beta1.
+	for _, version := range []string{gatewayGVR.Version, "v1beta1"} {
+		gvr := gatewayGVR.GroupResource().WithVersion(version)
+		if obj, err := dyn.Resource(gvr).Namespace(ns).Get(ctx, name, metav1.GetOptions{}); err == nil {
+			return obj.Object
+		}
 	}
-	port, _ := strconv.Atoi(parts[3])
-	var gw map[string]any
-	if dyn, err := c.dynamicForContext(kubeCtx); err == nil {
-		// Older clusters serve Gateways only as v1beta1.
-		for _, version := range []string{gatewayGVR.Version, "v1beta1"} {
-			gvr := gatewayGVR.GroupResource().WithVersion(version)
-			if obj, err := dyn.Resource(gvr).Namespace(parts[0]).Get(ctx, parts[1], metav1.GetOptions{}); err == nil {
-				gw = obj.Object
-				break
+	return nil
+}
+
+// HTTPRouteURL looks up the parent Gateways and resolves the route URL.
+// hosts and parents are the RouteHostColumn and RouteParentColumn values.
+// If every lookup fails, it uses the fallback.
+func (c *Client) HTTPRouteURL(ctx context.Context, kubeCtx, hosts, path, parents string) string {
+	dyn, err := c.dynamicForContext(kubeCtx)
+	if err != nil {
+		return resolveHTTPRouteURL(slices.Values([]routeParent{}), hosts, path)
+	}
+	// A route often lists one Gateway several times, once per section.
+	gateways := map[string]map[string]any{}
+	// Lazy, so an HTTPS match skips the remaining lookups.
+	lookups := func(yield func(routeParent) bool) {
+		for parent := range strings.SplitSeq(parents, ",") {
+			parts := strings.Split(parent, "|")
+			if len(parts) != 4 {
+				continue
+			}
+			key := parts[0] + "/" + parts[1]
+			if _, seen := gateways[key]; !seen {
+				gateways[key] = getGateway(ctx, dyn, parts[0], parts[1])
+			}
+			port, _ := strconv.Atoi(parts[3])
+			if !yield(routeParent{gateway: gateways[key], section: parts[2], port: port}) {
+				return
 			}
 		}
 	}
-	return ResolveHTTPRouteURL(gw, hosts, path, parts[2], port)
+	return resolveHTTPRouteURL(lookups, hosts, path)
 }
