@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.30](https://github.com/janosmiko/lfk/compare/v0.19.29...v0.19.30) (2026-12-23)
+
+
+### Bug Fixes
+
+* show details when the selected row has no logs ([#1001](https://github.com/janosmiko/lfk/issues/1001)) ([c4c887a](https://github.com/janosmiko/lfk/commit/c4c887af27e6a21144295ec0615f163bc381c852))
+
 ## [0.19.29](https://github.com/janosmiko/lfk/compare/v0.19.28...v0.19.29) (2026-12-21)
 
 
