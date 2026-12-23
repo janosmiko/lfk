@@ -31,9 +31,7 @@ func TestRenderLogPreviewHeaderNoBluebar(t *testing.T) {
 	assert.Contains(t, firstLine, "ns/mypod")
 }
 
-func TestRenderLogPreviewPlaceholderAndError(t *testing.T) {
-	assert.Contains(t, stripANSI(RenderLogPreview(nil, "", 40, 5, "", 0)),
-		"Select a pod")
+func TestRenderLogPreviewError(t *testing.T) {
 	assert.Contains(t, stripANSI(RenderLogPreview(nil, "boom", 40, 5, "ns/pod-1", 0)),
 		"boom")
 }
@@ -59,12 +57,6 @@ func TestRenderLogPreviewPadsToHeight(t *testing.T) {
 	out := RenderLogPreview([]string{"only-one"}, "", 40, 6, "ns/pod", 0)
 	lines := strings.Split(out, "\n")
 	assert.Equal(t, 6, len(lines), "output must be exactly height lines")
-}
-
-func TestRenderLogPreviewEmptyPodLabel(t *testing.T) {
-	out := stripANSI(RenderLogPreview(nil, "", 40, 4, "", 0))
-	assert.Contains(t, out, "Select a pod or workload for live logs")
-	assert.NotContains(t, out, "LIVE LOGS")
 }
 
 func TestRenderLogPreviewWrapsLongLine(t *testing.T) {

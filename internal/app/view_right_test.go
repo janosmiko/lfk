@@ -341,7 +341,8 @@ func TestHasSplitPreviewFalseWhenLogPreview(t *testing.T) {
 			Level:        model.LevelResources,
 			ResourceType: model.ResourceTypeEntry{Kind: "Deployment"},
 		},
-		rightItems: []model.Item{{Name: "pod-1"}},
+		middleItems: []model.Item{{Name: "web", Kind: "Deployment"}},
+		rightItems:  []model.Item{{Name: "pod-1"}},
 	}
 	assert.False(t, m.hasSplitPreview(), "fullLogPreview must suppress the children/details split")
 }

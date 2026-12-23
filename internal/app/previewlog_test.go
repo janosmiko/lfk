@@ -738,7 +738,7 @@ func TestUpdatePreviewLogRestartDropsSuperseded(t *testing.T) {
 // The model is given many buffered lines so clampPreviewScroll does not
 // immediately zero fromBottom.
 func TestPreviewLogScrollBackAndForward(t *testing.T) {
-	m := baseModelWithFakeClient()
+	m := withSelectedPod(t, baseModelWithFakeClient(), "ns", "pod-1")
 	m.fullLogPreview = true
 	// Populate enough lines that clamping does not immediately zero fromBottom.
 	m.width = 200

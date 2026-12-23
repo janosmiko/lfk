@@ -110,7 +110,7 @@ func (m *Model) stopPreviewStream() {
 }
 
 // cancelPreviewLogStream stops the active preview stream, if any, and resets
-// all related state so the pane shows its placeholder. Use this on pod switch,
+// all related state. Use this on pod switch,
 // toggle-off, tab switch, and context change — anywhere the buffer must be
 // cleared. The reconnect path uses stopPreviewStream instead.
 func (m *Model) cancelPreviewLogStream() {
@@ -383,11 +383,13 @@ func (m Model) handleExplorerToggleLogPreview() (tea.Model, tea.Cmd) {
 
 	var readerCmd tea.Cmd
 	if m.fullLogPreview {
+		status := "Live logs preview on (no logs for this row)"
 		if ref, ok := m.selectedPodForLogPreview(); ok {
 			m, readerCmd = m.enterPreviewLogPod(ref)
+			status = "Live logs preview"
 		}
 		if saveCmd == nil {
-			m.setStatusMessage("Live logs preview", false)
+			m.setStatusMessage(status, false)
 		}
 	} else {
 		m.cachePreviewLog()
@@ -434,9 +436,20 @@ func (m Model) maybeRestartOrCancelPreviewLog() (Model, tea.Cmd) {
 	return m.maybeRestartPreviewLog(ref)
 }
 
+// logPreviewActive reports whether the right pane shows live logs. The toggle
+// stays on across rows without logs (a Node, a ConfigMap), which show their
+// details instead.
+func (m Model) logPreviewActive() bool {
+	if !m.fullLogPreview {
+		return false
+	}
+	_, ok := m.selectedPodForLogPreview()
+	return ok
+}
+
 // previewLogPodLabel returns "namespace/name" for the currently-selected pod
 // ("namespace/name/container" for a container stream), or "" when no pod
-// resolves (so RenderLogPreview shows its placeholder).
+// resolves.
 func (m Model) previewLogPodLabel() string {
 	ref, ok := m.selectedPodForLogPreview()
 	if !ok {
