@@ -107,9 +107,7 @@ func PreviewLogPhysicalCount(lines []string, width int) int {
 
 // RenderLogPreview renders the right-pane live-log tail for the selected pod.
 //
-// When podLabel is empty the pane shows a "Select a pod or workload for live logs"
-// placeholder and ignores lines/errMsg. When errMsg is non-empty the error is
-// shown beneath the header. Otherwise the body pipeline formats each raw line
+// When errMsg is non-empty the error is shown beneath the header. Otherwise the body pipeline formats each raw line
 // (prefix stripped, timestamp relativised), wraps, and windows the result
 // according to fromBottom:
 //   - fromBottom == 0: auto-follow — shows the newest lines (tail)
@@ -123,13 +121,6 @@ func RenderLogPreview(lines []string, errMsg string, width, height int, podLabel
 	}
 	if height < 1 {
 		height = 1
-	}
-
-	// Placeholder when no pod is selected.
-	if podLabel == "" {
-		return renderLogPreviewRows([]string{
-			DimStyle.Render("Select a pod or workload for live logs"),
-		}, width, height)
 	}
 
 	// Title row: "LIVE LOGS  <podLabel>" — dim+bold to match the right-pane
@@ -165,21 +156,5 @@ func RenderLogPreview(lines []string, errMsg string, width, height int, podLabel
 	rows := make([]string, 0, height)
 	rows = append(rows, titleRow)
 	rows = append(rows, bodyLines...)
-	return strings.Join(rows, "\n")
-}
-
-// renderLogPreviewRows renders a plain (no title bar) placeholder that fills
-// height rows at the given width. Used when there is no pod to display.
-func renderLogPreviewRows(content []string, width, height int) string {
-	rows := make([]string, 0, height)
-	for _, line := range content {
-		rows = append(rows, Truncate(line, width))
-	}
-	for len(rows) < height {
-		rows = append(rows, "")
-	}
-	if len(rows) > height {
-		rows = rows[:height]
-	}
 	return strings.Join(rows, "\n")
 }

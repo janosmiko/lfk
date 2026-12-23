@@ -258,7 +258,7 @@ func (m Model) wheelTargetID(x int) string {
 		return "dash"
 	}
 	if _, middleEnd := m.columnBoundaries(); x >= middleEnd {
-		if m.fullLogPreview {
+		if m.logPreviewActive() {
 			return "ex-logpreview"
 		}
 		return "ex-preview"
@@ -293,7 +293,7 @@ func (m Model) handleExplorerWheel(x, delta int) (tea.Model, tea.Cmd) {
 		// Live-log preview uses a bottom-anchored offset (fromBottom): wheel up
 		// (delta<0) scrolls into older lines, wheel down (delta>0) toward the
 		// newest. Subtracting delta maps the shared scroll direction onto it.
-		if m.fullLogPreview {
+		if m.logPreviewActive() {
 			before := m.previewLog.fromBottom
 			m.previewLog.fromBottom -= delta
 			if m.previewLog.fromBottom < 0 {

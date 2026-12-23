@@ -73,7 +73,7 @@ func (m *Model) clampPreviewScroll() {
 	// physical line count so the view cannot scroll past the oldest line.
 	// Uses the same PreviewLogPhysicalCount helper as RenderLogPreview so
 	// clamp and render always agree on the total line count.
-	if m.fullLogPreview {
+	if m.logPreviewActive() {
 		bodyHeight := max(colHeight-1, 1)
 		total := ui.PreviewLogPhysicalCount(m.previewLog.lines, innerW)
 		maxFromBottom := max(total-bodyHeight, 0)
@@ -237,7 +237,7 @@ func (m Model) renderRightColumn(width, height int) string {
 	// Live-log preview mode: the right pane is fully occupied by the log tail.
 	// Return early before footer and split-preview processing, mirroring the
 	// fullYAMLPreview early-return that lives inside renderRightColumnContent.
-	if m.fullLogPreview {
+	if m.logPreviewActive() {
 		return ui.RenderLogPreview(m.previewLog.lines, m.previewLog.err, width, height, m.previewLogPodLabel(), m.previewLog.fromBottom)
 	}
 
@@ -393,7 +393,7 @@ func (m Model) isRightListPreview() bool {
 
 // hasSplitPreview returns true when the right column shows children + details (split view).
 func (m Model) hasSplitPreview() bool {
-	if m.fullYAMLPreview || m.mapView || m.fullLogPreview {
+	if m.fullYAMLPreview || m.mapView || m.logPreviewActive() {
 		return false
 	}
 	if m.nav.Level == model.LevelResources && (m.resourceTypeHasChildren() || m.nav.ResourceType.Kind == "Pod") && len(m.rightItems) > 0 {

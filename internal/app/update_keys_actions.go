@@ -453,7 +453,7 @@ func (m Model) handleExplorerActionKeySaveResource() (tea.Model, tea.Cmd, bool) 
 }
 
 func (m Model) handleExplorerActionKeyPreviewDown() (tea.Model, tea.Cmd, bool) {
-	if m.fullLogPreview {
+	if m.logPreviewActive() {
 		// J: scroll toward newest (reduce fromBottom). 0 = auto-follow.
 		if m.previewLog.fromBottom > 0 {
 			m.previewLog.fromBottom--
@@ -467,7 +467,7 @@ func (m Model) handleExplorerActionKeyPreviewDown() (tea.Model, tea.Cmd, bool) {
 }
 
 func (m Model) handleExplorerActionKeyPreviewUp() (tea.Model, tea.Cmd, bool) {
-	if m.fullLogPreview {
+	if m.logPreviewActive() {
 		// K: scroll back toward older lines (increase fromBottom).
 		m.previewLog.fromBottom++
 		m.clampPreviewScroll()
